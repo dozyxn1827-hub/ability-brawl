@@ -1,0 +1,156 @@
+// 듀얼 포인트 1대1 FPS 서버 — 추가 설치 없이 Node만으로 실행됩니다.
+// 실행: node server.js  →  http://localhost:3000
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = process.env.PORT || 3000;
+const WIN = 5;           // 이 점수를 먼저 따면 경기 승리
+const ROUND_SEC = 100;   // 라운드 제한 시간(초)
+const MAP_COUNT = 4;     // 항구·도시·정글·저택
+const INDEX = path.join(__dirname, 'public', 'index.html');
+
+const server = http.createServer((req, res) => {
+  const url = req.url.split('?')[0];
+  if (url === '/' || url === '/index.html') {
+    fs.readFile(INDEX, (err, buf) => {
+      if (err) { res.writeHead(500); return res.end('index.html을 찾을 수 없어요'); }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
+      res.end(buf);
+    });
+  } else if (url === '/health') { res.end('ok'); }
+  else { res.writeHead(404); res.end('not found'); }
+});
+
+/* ---------- 아주 작은 웹소켓 구현 ---------- */
+class Conn {
+  constructor(sock) {
+    this.sock = sock; this.buf = Buffer.alloc(0); this.frag = []; this.open = true;
+    this.onmessage = () => {}; this.onclose = () => {};
+    sock.on('data', d => { this.buf = Buffer.concat([this.buf, d]); this.parse(); });
+    sock.on('close', () => this.close());
+    sock.on('error', () => this.close());
+  }
+  parse() {
+    while (this.buf.length >= 2) {
+      const b0 = this.buf[0], b1 = this.buf[1];
+      const fin = (b0 & 0x80) !== 0, op = b0 & 0x0f, masked = (b1 & 0x80) !== 0;
+      let len = b1 & 0x7f, off = 2;
+      if (len === 126) { if (this.buf.length < 4) return; len = this.buf.readUInt16BE(2); off = 4; }
+      else if (len === 127) { if (this.buf.length < 10) return; len = Number(this.buf.readBigUInt64BE(2)); off = 10; }
+      if (len > 1 << 20) return this.close();
+      const need = off + (masked ? 4 : 0) + len;
+      if (this.buf.length < need) return;
+      let data = this.buf.subarray(off + (masked ? 4 : 0), need);
+      if (masked) {
+        const mask = this.buf.subarray(off, off + 4); const out = Buffer.alloc(len);
+        for (let i = 0; i < len; i++) out[i] = data[i] ^ mask[i & 3];
+        data = out;
+      }
+      this.buf = this.buf.subarray(need);
+      if (op === 8) { this.raw(0x88, Buffer.alloc(0)); return this.close(); }
+      if (op === 9) { this.raw(0x8a, data); continue; }
+      if (op === 10) continue;
+      if (op === 1 || op === 0) {
+        this.frag.push(Buffer.from(data));
+        if (fin) { const msg = Buffer.concat(this.frag).toString('utf8'); this.frag = []; try { this.onmessage(msg); } catch (e) { console.error(e); } }
+      }
+    }
+  }
+  raw(head, payload) {
+    if (!this.open) return;
+    const len = payload.length; let h;
+    if (len < 126) { h = Buffer.from([head, len]); }
+    else if (len < 65536) { h = Buffer.alloc(4); h[0] = head; h[1] = 126; h.writeUInt16BE(len, 2); }
+    else { h = Buffer.alloc(10); h[0] = head; h[1] = 127; h.writeBigUInt64BE(BigInt(len), 2); }
+    try { this.sock.write(Buffer.concat([h, payload])); } catch (e) { this.close(); }
+  }
+  send(obj) { this.raw(0x81, Buffer.from(JSON.stringify(obj))); }
+  close() { if (!this.open) return; this.open = false; try { this.sock.destroy(); } catch (e) { } this.onclose(); }
+}
+
+server.on('upgrade', (req, sock) => {
+  if (!req.url.startsWith('/ws') || !req.headers['sec-websocket-key']) return sock.destroy();
+  const acc = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + acc + '\r\n\r\n');
+  sock.setNoDelay(true);
+  const c = new Conn(sock); conns.add(c); const oc = c.close.bind(c); c.close = () => { conns.delete(c); oc(); };
+  player(c);
+});
+
+/* ---------- 방 · 라운드 ---------- */
+const rooms = new Map();
+let nextId = 1;
+const CH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function newCode() { let c; do { c = ''; for (let i = 0; i < 4; i++) c += CH[Math.random() * CH.length | 0]; } while (rooms.has(c)); return c; }
+function other(room, p) { return room.players.find(q => q !== p); }
+function both(room, m) { for (const p of room.players) p.c.send(m); }
+
+function startMatch(room) { room.sc = {}; for (const p of room.players) room.sc[p.id] = 0; room.r = 0; nextRound(room, 1200); }
+function nextRound(room, ms) {
+  clearTimeout(room.timer);
+  room.timer = setTimeout(() => {
+    if (room.players.length < 2) return;
+    room.r++; room.live = true;
+    const sides = {}; room.players.forEach((p, i) => sides[p.id] = (i + room.r + 1) % 2);
+    const map = room.map >= 0 && room.map < MAP_COUNT ? room.map : (Math.random() * MAP_COUNT | 0);
+    both(room, { t: 'rs', r: room.r, sides, sc: room.sc, dur: ROUND_SEC, map });
+    room.timer = setTimeout(() => endRound(room, null), (ROUND_SEC + 3) * 1000);
+  }, ms);
+}
+function endRound(room, winner, extra = {}) {
+  if (!room.live) return;
+  room.live = false; clearTimeout(room.timer);
+  if (winner) room.sc[winner]++;
+  const mo = !!winner && room.sc[winner] >= WIN;
+  both(room, { t: 're', w: winner, sc: { ...room.sc }, mo, ...extra });
+  if (mo) room.timer = setTimeout(() => startMatch(room), 6500);
+  else nextRound(room, 4000);
+}
+
+function player(c) {
+  const me = { c, id: 'p' + (nextId++), name: '플레이어', room: null };
+  c.onmessage = txt => {
+    let m; try { m = JSON.parse(txt); } catch (e) { return; }
+    if (m.t === 'host') {
+      if (me.room) return;
+      me.name = String(m.name || '플레이어').slice(0, 12);
+      const code = newCode(); const room = { code, players: [me], sc: {}, r: 0, live: false, timer: null, map: Number.isInteger(m.map) ? m.map : 0 };
+      rooms.set(code, room); me.room = room;
+      c.send({ t: 'room', code, id: me.id });
+      return;
+    }
+    if (m.t === 'join') {
+      if (me.room) return;
+      me.name = String(m.name || '플레이어').slice(0, 12);
+      const room = rooms.get(String(m.code || '').toUpperCase());
+      if (!room) return c.send({ t: 'err', m: '그 코드의 방이 없어요. 코드를 다시 확인해 주세요.' });
+      if (room.players.length >= 2) return c.send({ t: 'err', m: '이미 두 명이 들어간 방이에요.' });
+      room.players.push(me); me.room = room;
+      c.send({ t: 'room', code: room.code, id: me.id });
+      const o = other(room, me);
+      o.c.send({ t: 'peer', id: me.id, name: me.name });
+      c.send({ t: 'peer', id: o.id, name: o.name });
+      startMatch(room);
+      return;
+    }
+    const room = me.room; if (!room) return;
+    const o = other(room, me);
+    if (m.t === 'd') { if (o) endRound(room, o.id, { kw: m.w, hs: m.hs, victim: me.id }); return; }
+    if (['s', 'f', 'h', 'k', 'n'].includes(m.t) && o) o.c.send(m);
+  };
+  c.onclose = () => {
+    const room = me.room; if (!room) return;
+    room.players = room.players.filter(p => p !== me);
+    clearTimeout(room.timer); room.live = false;
+    for (const p of room.players) p.c.send({ t: 'left' });
+    if (!room.players.length) rooms.delete(room.code);
+    else rooms.delete(room.code); // 남은 사람은 새 방을 만들어야 함
+  };
+}
+
+// 대기 중에도 연결이 끊기지 않도록 25초마다 신호 보내기
+const conns = new Set();
+setInterval(() => { for (const c of conns) c.raw(0x89, Buffer.alloc(0)); }, 25000);
+server.listen(PORT, () => console.log(`듀얼 포인트 서버 실행 중: http://localhost:${PORT}`));

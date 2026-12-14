@@ -1,0 +1,9 @@
+{
+  "name": "duel-point-fps",
+  "version": "1.0.0",
+  "description": "1대1 브라우저 FPS 듀얼 포인트",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "license": "UNLICENSED"
+}
