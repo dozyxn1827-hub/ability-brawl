@@ -10,6 +10,8 @@ const WIN = 5;           // 이 점수를 먼저 따면 경기 승리
 const ROUND_SEC = 100;   // 라운드 제한 시간(초)
 const MAP_COUNT = 4;     // 항구·도시·정글·저택
 const INDEX = path.join(__dirname, 'public', 'index.html');
+const conns = new Set();       // 살아 있는 연결 (웹소켓 + SSE)
+const sseConns = new Map();    // SSE 연결: id → 연결
 // 친구와 연결이 안 될 때 확인용 페이지: /check
 const CHECK_PAGE = '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>서버 연결 확인</title></head>'
   + '<body style="font:18px/1.6 sans-serif;background:#111;color:#eee;padding:24px"><h1 style="font-size:24px">듀얼 포인트 서버 연결 확인</h1><p id="r">연결 중…</p>'
@@ -17,8 +19,13 @@ const CHECK_PAGE = '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><
   + 'var ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws");'
   + 'ws.onopen=function(){ws.send(JSON.stringify({t:"host",name:"check"}));};'
   + 'ws.onmessage=function(e){var m=JSON.parse(e.data);if(m.t==="room"){done=true;r.textContent="연결 성공! 응답 "+Math.round(performance.now()-t0)+"ms · 방 만들기 정상";ws.close();}};'
-  + 'ws.onerror=function(){if(!done)r.textContent="실시간 연결(웹소켓)에 실패했어요";};'
-  + 'setTimeout(function(){if(!done&&r.textContent==="연결 중…")r.textContent="10초 동안 응답이 없어요";},10000);</script></body></html>';
+  + 'var tried=false;function sse(){if(done||tried)return;tried=true;r.textContent="웹소켓이 막혀 있어 다른 방식(SSE)으로 확인 중…";t0=performance.now();'
+  + 'var id="chk"+Math.random().toString(36).slice(2,12);var es=new EventSource("/sse?id="+id);'
+  + 'es.onopen=function(){fetch("/send?id="+id,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify([{t:"host",name:"check"}])});};'
+  + 'es.onmessage=function(e){var m=JSON.parse(e.data);if(m.t==="room"){done=true;r.textContent="연결 성공! (웹소켓 대신 SSE 방식) 응답 "+Math.round(performance.now()-t0)+"ms · 방 만들기 정상";es.close();}};'
+  + 'es.onerror=function(){if(!done){r.textContent="서버에 연결할 수 없어요";es.close();}};}'
+  + 'ws.onerror=function(){sse();};ws.onclose=function(){if(!done)sse();};'
+  + 'setTimeout(function(){if(!done)sse();},5000);</script></body></html>';
 
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
@@ -29,6 +36,27 @@ const server = http.createServer((req, res) => {
       res.end(buf);
     });
   } else if (url === '/health') { res.end('ok'); }
+  else if (url === '/sse' && req.method === 'GET') {
+    // 웹소켓이 막힌 네트워크용: 서버 → 브라우저는 SSE, 브라우저 → 서버는 POST
+    const id = new URL(req.url, 'http://x').searchParams.get('id') || '';
+    if (!/^[a-zA-Z0-9_-]{6,40}$/.test(id) || sseConns.has(id)) { res.writeHead(400); return res.end(); }
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    res.write(': open\n\n');
+    const c = new SseConn(res, id); sseConns.set(id, c); conns.add(c);
+    req.on('close', () => c.close()); res.on('error', () => c.close());
+    player(c);
+  }
+  else if (url === '/send' && req.method === 'POST') {
+    const id = new URL(req.url, 'http://x').searchParams.get('id') || '';
+    const c = sseConns.get(id); let body = '';
+    req.on('data', d => { body += d; if (body.length > 65536) req.destroy(); });
+    req.on('end', () => {
+      res.writeHead(c ? 204 : 410); res.end(); if (!c) return;
+      let list; try { list = JSON.parse(body); } catch (e) { return; }
+      if (!Array.isArray(list)) list = [list];
+      for (const m of list) { try { c.onmessage(JSON.stringify(m)); } catch (e) { console.error(e); } }
+    });
+  }
   else if (url === '/check') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
     res.end(CHECK_PAGE);
@@ -81,6 +109,13 @@ class Conn {
   }
   send(obj) { this.raw(0x81, Buffer.from(JSON.stringify(obj))); }
   close() { if (!this.open) return; this.open = false; try { this.sock.destroy(); } catch (e) { } this.onclose(); }
+}
+
+class SseConn {
+  constructor(res, id) { this.res = res; this.id = id; this.open = true; this.onmessage = () => {}; this.onclose = () => {}; }
+  send(obj) { if (this.open) this.res.write('data: ' + JSON.stringify(obj) + '\n\n'); }
+  raw() { if (this.open) this.res.write(': ping\n\n'); }
+  close() { if (!this.open) return; this.open = false; sseConns.delete(this.id); conns.delete(this); try { this.res.end(); } catch (e) { } this.onclose(); }
 }
 
 server.on('upgrade', (req, sock) => {
@@ -164,6 +199,5 @@ function player(c) {
 }
 
 // 대기 중에도 연결이 끊기지 않도록 25초마다 신호 보내기
-const conns = new Set();
 setInterval(() => { for (const c of conns) c.raw(0x89, Buffer.alloc(0)); }, 25000);
 server.listen(PORT, () => console.log(`듀얼 포인트 서버 실행 중: http://localhost:${PORT}`));
