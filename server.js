@@ -157,13 +157,14 @@ function endRound(room, winner, extra = {}) {
   else nextRound(room, 4000);
 }
 
+function cleanLook(l) { const o = {}; for (const k of ['skin', 'shirt', 'pants', 'hat', 'face']) { const n = l && Number.isInteger(l[k]) ? l[k] : 0; o[k] = Math.max(0, Math.min(15, n)); } return o; }
 function player(c) {
-  const me = { c, id: 'p' + (nextId++), name: '플레이어', room: null };
+  const me = { c, id: 'p' + (nextId++), name: '플레이어', room: null, look: cleanLook(null) };
   c.onmessage = txt => {
     let m; try { m = JSON.parse(txt); } catch (e) { return; }
     if (m.t === 'host') {
       if (me.room) return;
-      me.name = String(m.name || '플레이어').slice(0, 12);
+      me.name = String(m.name || '플레이어').slice(0, 12); me.look = cleanLook(m.look);
       const code = newCode(); const room = { code, players: [me], sc: {}, r: 0, live: false, timer: null, map: Number.isInteger(m.map) ? m.map : 0 };
       rooms.set(code, room); me.room = room;
       c.send({ t: 'room', code, id: me.id });
@@ -171,15 +172,15 @@ function player(c) {
     }
     if (m.t === 'join') {
       if (me.room) return;
-      me.name = String(m.name || '플레이어').slice(0, 12);
+      me.name = String(m.name || '플레이어').slice(0, 12); me.look = cleanLook(m.look);
       const room = rooms.get(String(m.code || '').toUpperCase());
       if (!room) return c.send({ t: 'err', m: '그 코드의 방이 없어요. 코드를 다시 확인해 주세요.' });
       if (room.players.length >= 2) return c.send({ t: 'err', m: '이미 두 명이 들어간 방이에요.' });
       room.players.push(me); me.room = room;
       c.send({ t: 'room', code: room.code, id: me.id });
       const o = other(room, me);
-      o.c.send({ t: 'peer', id: me.id, name: me.name });
-      c.send({ t: 'peer', id: o.id, name: o.name });
+      o.c.send({ t: 'peer', id: me.id, name: me.name, look: me.look });
+      c.send({ t: 'peer', id: o.id, name: o.name, look: o.look });
       startMatch(room);
       return;
     }
