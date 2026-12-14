@@ -142,7 +142,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;image-rende
 </div>
 
 <style>
-#menu{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(180deg,rgba(10,14,12,.35),rgba(10,14,12,.9));z-index:5;padding:16px;overflow:auto}
+#menu{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(180deg,rgba(10,14,12,.62),rgba(10,14,12,.9));z-index:5;padding:16px;overflow:auto}
 #menu.off{display:none}
 .card{width:min(940px,100%);display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;align-items:start}
 @media(max-width:760px){.card{grid-template-columns:minmax(0,1fr)}}
@@ -187,7 +187,7 @@ details summary{cursor:pointer;color:var(--ink);font-size:14px;padding:4px 0}
   <div class="card">
     <div class="ttl">
       <h1>DUEL<br><em>POINT</em></h1>
-      <p>도트 감성 전장에서 벌이는 1대1 질주 총격전. 항구·도시·정글·저택, 엄폐물이 빽빽한 좁은 맵 4개(20×14m), 슬롯마다 3종의 무기. 머리 50 · 몸통 25 · 팔다리 10 피해. 달리고, 미끄러지고, 튕겨 오르는 반동을 다스리세요. 먼저 5라운드를 따내면 승리합니다.</p>
+      <p>도트 감성 전장에서 벌이는 1대1 질주 총격전. 엄폐물이 빽빽한 좁은 맵 3개(도시·정글·저택, 20×14m)와 연습용 하얀 방, 슬롯마다 3종의 무기. 머리 50 · 몸통 25 · 팔다리 10 피해. 달리고, 미끄러지고, 튕겨 오르는 반동을 다스리세요. 먼저 5라운드를 따내면 승리합니다.</p>
       <div class="keys">
         <kbd>WASD</kbd><span>이동 · <b>Shift</b> 달리기 · <b>Space</b> 점프 · <b>C</b> 앉기</span>
         <kbd>Ctrl</kbd><span>달리다가 누르면 슬라이딩 (멈춰 있을 땐 앉기) · 슬라이딩 중 점프하면 속도 유지</span>
@@ -218,7 +218,7 @@ details summary{cursor:pointer;color:var(--ink);font-size:14px;padding:4px 0}
       <label class="chk" style="align-self:end"><input type="checkbox" id="fs" checked>전체 화면</label></div>
       <label>맵<select id="mapSel"><option value="-1">랜덤 (라운드마다 바뀜)</option></select></label>
       <details><summary>무기 고르기 (슬롯마다 3종)</summary><div id="lo1" class="lo"></div></details>
-      <label>봇 난이도<select id="diff"><option value="0">쉬움</option><option value="1" selected>보통</option><option value="2">어려움</option></select></label>
+      <label>봇 난이도<select id="diff"><option value="-1" selected>가만히 (공격 안 함)</option><option value="0">쉬움</option><option value="1">보통</option><option value="2">어려움</option></select></label>
       <button class="btn" id="bBot">봇과 연습하기</button>
       <div class="row"><button class="btn alt" id="bHost">방 만들기</button><button class="btn alt" id="bJoin">방 참가</button></div>
       <label>참가할 방 코드<input id="jc" maxlength="4" placeholder="예: K7QP" style="text-transform:uppercase"></label>
@@ -502,17 +502,30 @@ T.wood = tex(512, 512, (g, w, h) => {
 });
 T.paper = tex(256, 256, (g, w, h) => { g.fillStyle = '#d8ccb4'; g.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 32) { g.fillStyle = 'rgba(150,120,90,.25)'; g.fillRect(x, 0, 12, h); } for (let y = 16; y < h; y += 48) for (let x = 22; x < w; x += 32) { g.fillStyle = 'rgba(140,90,70,.35)'; g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); } speck(g, w, h, 800, 1, 2, '90,80,60', .2); });
 T.tile = tex(256, 256, (g, w, h) => { g.fillStyle = '#e4e2dc'; g.fillRect(0, 0, w, h); g.strokeStyle = '#9a978f'; g.lineWidth = 3; for (let i = 0; i <= w; i += 64) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, h); g.moveTo(0, i); g.lineTo(w, i); g.stroke(); } speck(g, w, h, 600, 1, 2, '120,115,105', .2); });
+// 하얀 방: 1m 흰 타일 (텍스처 한 장 = 2×2칸)
+function whiteTile(g, w, h) {
+  const n = 2, t = w / n;
+  g.fillStyle = '#cdd0d2'; g.fillRect(0, 0, w, h);                     // 줄눈
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = i * t + 2, y = j * t + 2, sz = t - 4, v = 243 + (Math.random() * 5 | 0);
+    g.fillStyle = `rgb(${v},${v},${v - 1})`; g.fillRect(x, y, sz, sz);
+    g.fillStyle = 'rgba(255,255,255,.7)'; g.fillRect(x, y, sz, 2); g.fillRect(x, y, 2, sz);       // 윗변 밝게
+    g.fillStyle = 'rgba(150,155,160,.35)'; g.fillRect(x, y + sz - 2, sz, 2); g.fillRect(x + sz - 2, y, 2, sz); // 아랫변 그늘
+  }
+  speck(g, w, h, 260, 1, 1.6, '150,150,145', .12);
+}
+T.wtile = tex(256, 256, whiteTile); T.wtileW = tex(256, 256, whiteTile);
 T.fabric = tex(128, 128, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); for (let i = 0; i < w; i += 4) { g.fillStyle = 'rgba(0,0,0,.06)'; g.fillRect(i, 0, 2, h); g.fillRect(0, i, w, 2); } });
 T.rug = tex(256, 256, (g, w, h) => { g.fillStyle = '#7a2430'; g.fillRect(0, 0, w, h); g.strokeStyle = '#d8b46a'; g.lineWidth = 8; g.strokeRect(14, 14, w - 28, h - 28); g.lineWidth = 3; g.strokeRect(34, 34, w - 68, h - 68); g.fillStyle = '#d8b46a'; g.beginPath(); g.moveTo(w / 2, 60); g.lineTo(w - 60, h / 2); g.lineTo(w / 2, h - 60); g.lineTo(60, h / 2); g.fill(); g.fillStyle = '#3a1c40'; g.beginPath(); g.arc(w / 2, h / 2, 30, 0, 7); g.fill(); }, [1, 1]);
 Object.assign(M, {
   asphalt: std({ map: T.asphalt, roughness: .95 }), walk: std({ map: T.walk, roughness: .9 }),
   grass: std({ map: T.grass, roughness: 1 }), dirt: std({ map: T.dirt, roughness: 1 }), stone: std({ map: T.stone, roughness: .95 }),
   bark: std({ map: T.bark, roughness: 1 }), wood: std({ map: T.wood, roughness: .55, env: .5 }), paper: std({ map: T.paper, roughness: .9 }),
-  tile: std({ map: T.tile, roughness: .3, env: .6 }), ceil: std({ color: 0xe8e2d6, roughness: .9 }), rug: std({ map: T.rug, roughness: 1 }),
+  tile: std({ map: T.tile, roughness: .3, env: .6 }), wtile: std({ map: T.wtile, roughness: .32, env: .45 }), wtileW: std({ map: T.wtileW, roughness: .32, env: .45 }), ceil: std({ color: 0xe8e2d6, roughness: .9 }), rug: std({ map: T.rug, roughness: 1 }),
   white: std({ color: 0xe9e6df, roughness: .5 }), glassT: std({ color: 0x9fc8e0, roughness: .05, metalness: .2, env: 1.2, transparent: true, opacity: .28, depthWrite: false }), chrome: std({ color: 0xdadfe4, roughness: .15, metalness: 1, env: 1.2 }), glassD: std({ color: 0x1a2a38, roughness: .05, metalness: .9, env: 1.4 }),
   leafA: std({ color: 0x2f5a22, roughness: .9, flatShading: true }), leafB: std({ color: 0x41702a, roughness: .9, flatShading: true }), leafC: std({ color: 0x2a4a1e, roughness: .9, flatShading: true }),
 });
-for (const [k, t] of [['asphalt', 'concrete'], ['walk', 'concrete'], ['grass', 'dirt'], ['dirt', 'dirt'], ['stone', 'stone'], ['bark', 'wood'], ['wood', 'wood'], ['paper', 'plaster'], ['tile', 'tile'], ['ceil', 'plaster'], ['rug', 'fabric'], ['white', 'plaster'], ['glassT', 'glass'], ['chrome', 'metal'], ['glassD', 'glass'], ['leafA', 'leaf'], ['leafB', 'leaf'], ['leafC', 'leaf']]) setMT(M[k], t);
+for (const [k, t] of [['asphalt', 'concrete'], ['walk', 'concrete'], ['grass', 'dirt'], ['dirt', 'dirt'], ['stone', 'stone'], ['bark', 'wood'], ['wood', 'wood'], ['paper', 'plaster'], ['tile', 'tile'], ['wtile', 'tile'], ['wtileW', 'tile'], ['ceil', 'plaster'], ['rug', 'fabric'], ['white', 'plaster'], ['glassT', 'glass'], ['chrome', 'metal'], ['glassD', 'glass'], ['leafA', 'leaf'], ['leafB', 'leaf'], ['leafC', 'leaf']]) setMT(M[k], t);
 const fab = c => setMT(std({ map: T.fabric, color: c, roughness: 1 }), 'fabric');
 const paint = c => setMT(std({ color: c, roughness: .28, metalness: .45, env: 1 }), 'metal');
 
@@ -722,9 +735,9 @@ function shelf(x0, z0, x1, z1, h = 2.1) {
   boxMesh(x0, 0, z0, x1, h, z1, ax ? [M.wood, M.wood, M.wood, M.wood, M_books, M_books] : [M_books, M_books, M.wood, M.wood, M.wood, M.wood], true, 1);
 }
 
-/* ================= 맵 4종 (20×14m, 엄폐물 아주 많이) ================= */
+/* ================= 맵 4종 (20×14m) — 0번은 텅 빈 하얀 방(랜덤에서 빠짐) ================= */
 const MAPS = [
-  { name: '항구 야드', fog: [0xc4cdd4, .014], sky: [[.18, .38, .72], [.8, .85, .88], [1, .85, .6]], sun: [30, 50, 16, 0xfff0d8, 2.3], hemi: [0xd7e6ff, 0x6e5f4c, 1.0], build: buildPort },
+  { name: '하얀 방', rand: false, fog: [0xe6eaee, .008], sky: [[.42, .6, .86], [.86, .9, .94], [1, .95, .86]], sun: [26, 48, 18, 0xffffff, 1.7], hemi: [0xf2f5ff, 0xd8d6d0, 1.0], build: buildWhite },
   { name: '도시 골목', fog: [0xb89a86, .018], sky: [[.16, .18, .38], [.98, .62, .4], [1, .6, .35]], sun: [40, 14, 22, 0xffb27a, 2.0], hemi: [0x9aa8d8, 0x5a4638, .95], build: buildCity },
   { name: '정글 유적', fog: [0x7f9a70, .035], sky: [[.36, .55, .5], [.72, .82, .68], [1, .95, .75]], sun: [18, 50, -14, 0xf4ffd6, 1.9], hemi: [0xcfe8c0, 0x3a4a22, 1.1], build: buildJungle },
   { name: '저택 안', fog: [0x4a3f36, .01], sky: [[.1, .1, .14], [.25, .22, .2], [.9, .8, .6]], sun: [22, 40, 14, 0xffe6c4, 1.1], hemi: [0xfff0dc, 0x8a7060, 1.35], build: buildHouse },
@@ -775,6 +788,12 @@ function half(s) {
   };
 }
 
+// 하얀 방: 지형지물 없이 흰 타일 바닥과 흰 타일 벽만
+function buildWhite() {
+  ground(M.wtile, [30, 27]);              // 60×54m 바닥 → 1m 타일 (줄눈이 정수 좌표에 맞음)
+  perimeter(M.wtileW, 3, 2);              // 높이 3m 흰 타일 벽
+}
+// (예전 항구 야드 — 지금은 쓰지 않음)
 function buildPort() {
   ground(M.ground, [5, 4]);
   perimeter(M.concrete, 4.6);
@@ -1047,10 +1066,10 @@ function hitTarget(o, d, ent, maxD) {
     if (t < maxD) hs.push({ t, part: h.p });
   }
   if (!hs.length) return null;
-  // 총을 든 팔이 가슴 앞을 가려도, 바로 뒤(45cm 안)에 몸통·머리가 있으면 그쪽으로 판정
+  // 총을 든 팔이 가슴 앞을 가려도, 바로 뒤(70cm 안)에 몸통·머리가 있으면 그쪽으로 판정
   hs.sort((a, b) => a.t - b.t);
   const PR = { h: 3, b: 2, a: 1, l: 1 }; let best = hs[0];
-  for (const h of hs) if (h.t - hs[0].t < .45 && PR[h.part] > PR[best.part]) best = { t: hs[0].t, part: h.part };
+  for (const h of hs) if (h.t - hs[0].t < .7 && PR[h.part] > PR[best.part]) best = { t: hs[0].t, part: h.part };
   return best;
 }
 
@@ -1154,7 +1173,14 @@ T.crack = tex(128, 128, (g) => {
   g.strokeStyle = 'rgba(255,255,255,.45)'; for (const r of [10, 22, 34]) { g.beginPath(); for (let k = 0; k <= 12; k++) { const a = k / 12 * 6.28, rr = r * rnd(.85, 1.15); if (k) g.lineTo(64 + Math.cos(a) * rr, 64 + Math.sin(a) * rr); else g.moveTo(64 + Math.cos(a) * rr, 64 + Math.sin(a) * rr); } g.stroke(); }
   g.fillStyle = 'rgba(20,30,40,.9)'; g.beginPath(); g.arc(64, 64, 4, 0, 7); g.fill();
 });
-const DECAL = { hole: decalMat, metal: dMat(T.holeM), wood: dMat(T.holeW), dirt: dMat(T.holeD), crack: dMat(T.crack), light: dMat(T.holeL) };
+// 타일: 가운데 깨진 구멍 + 떨어져 나간 유약 + 잔금 (흰 바닥에서도 잘 보이게 어둡게)
+T.holeT = tex(64, 64, (g) => {
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 24); gr.addColorStop(0, 'rgba(18,19,22,1)'); gr.addColorStop(.34, 'rgba(42,44,49,.97)'); gr.addColorStop(.5, 'rgba(105,108,114,.88)'); gr.addColorStop(.76, 'rgba(165,168,172,.5)'); gr.addColorStop(1, 'rgba(200,200,200,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  g.strokeStyle = 'rgba(60,62,68,.82)'; g.lineWidth = 1.6;
+  for (let i = 0; i < 7; i++) { let a = i / 7 * 6.28 + rnd(-.3, .3), x = 32 + Math.cos(a) * 7, y = 32 + Math.sin(a) * 7; g.beginPath(); g.moveTo(x, y); for (let s = 0; s < 3; s++) { a += rnd(-.35, .35); const L = rnd(5, 9); x += Math.cos(a) * L; y += Math.sin(a) * L; g.lineTo(x, y); } g.stroke(); }
+});
+const DECAL = { hole: decalMat, metal: dMat(T.holeM), wood: dMat(T.holeW), dirt: dMat(T.holeD), crack: dMat(T.crack), light: dMat(T.holeL), tile: dMat(T.holeT) };
 function addDecal(p, n, size = 1, mat = decalMat) {
   const m = new THREE.Mesh(decalGeo, mat); m.position.copy(p).addScaledVector(n, .012); m.lookAt(tmpA.copy(m.position).add(n)); m.rotateZ(rnd(0, 6)); m.scale.setScalar(size * rnd(.8, 1.2));
   scene.add(m); decals.push(m); if (decals.length > 130) scene.remove(decals.shift());
@@ -1168,7 +1194,7 @@ const IMP = {
   concrete: { sp: 3, spV: 4, dust: 4, dc: [.62, .6, .56], chips: 5, cc: 0x8c8a84, dec: 'hole', ric: .2 },
   stone: { sp: 3, spV: 4, dust: 4, dc: [.58, .56, .52], chips: 6, cc: 0x77736b, dec: 'hole', ric: .2 },
   plaster: { sp: 0, dust: 5, dc: [.86, .83, .78], chips: 5, cc: 0xe2dccd, dec: 'light' },
-  tile: { sp: 2, spV: 3, dust: 2, dc: [.85, .85, .82], chips: 6, cc: 0xeceae4, dec: 'crack', ds: .7, ric: .15 },
+  tile: { sp: 2, spV: 3, dust: 2, dc: [.85, .85, .82], chips: 6, cc: 0xeceae4, dec: 'tile', ds: 1.1, ric: .15 },
   wood: { sp: 0, dust: 2, dc: [.55, .42, .28], chips: 6, cc: 0x9a6a3a, spl: 1, dec: 'wood' },
   dirt: { sp: 0, dust: 6, dc: [.45, .36, .25], chips: 4, cc: 0x4a3a26, up: 1, dec: 'dirt' },
   sand: { sp: 0, dust: 6, dc: [.72, .64, .48], chips: 3, cc: 0xb8a37a, up: 1, dec: 'dirt' },
@@ -2557,7 +2583,7 @@ function findPath(from, to) {
 
 class Bot {
   constructor(diff) {
-    this.diff = diff; this.name = ['봇 · 쉬움', '봇 · 보통', '봇 · 어려움'][diff];
+    this.diff = diff; this.still = diff < 0; this.name = this.still ? '봇 · 가만히' : ['봇 · 쉬움', '봇 · 보통', '봇 · 어려움'][diff];
     this.av = new Avatar(randLook(), scene, this.name); this.pos = new V3(); this.vel = new V3(); this.h = BODY_H; this.onGround = true;
     this.yaw = 0; this.pitch = 0; this.cr = 0; this.hp = 100; this.alive = true; this.w = 0; this.v = 0; this.blindEnd = 0;
     this.act = ''; this.actT = 0; this.actD = 0; this.actN = 0; this.sl = false; this.sp = false; this.ads = 0; this.under = false; this.killDir = null; this.killPart = 'b';
@@ -2568,8 +2594,8 @@ class Bot {
     this.pos.set(sp.x, 0, sp.z); this.vel.set(0, 0, 0); this.yaw = sp.yaw; this.pitch = 0; this.hp = 100; this.alive = true; this.cr = 0; this.blindEnd = 0;
     this.state = 'patrol'; this.path = []; this.pathT = 0; this.seenT = -99; this.reactT = 0; this.lastKnown = null;
     this.fireCd = 0; this.burst = 0; this.pauseT = 0; this.strafe = 1; this.strafeT = 0; this.reloadT = 0; this.nades = 2; this.nadeCd = 6; this.aimErr = new THREE.Vector2();
-    const sn = Math.random() < (this.diff ? .3 : .15);
-    this.g = sn ? GUNS[1][Math.random() * 2 | 0] : GUNS[0][Math.random() * 3 | 0];
+    const sn = !this.still && Math.random() < (this.diff ? .3 : .15);
+    this.g = this.still ? GUNS[0][0] : sn ? GUNS[1][Math.random() * 2 | 0] : GUNS[0][Math.random() * 3 | 0];
     this.w = this.g.slot; this.v = this.g.v; this.ammo = this.g.mag; this.stepAcc = 0; this.boltT = 0;
     this.act = ''; this.ads = 0; this.killDir = null; this.killPart = 'b';
   }
@@ -2591,7 +2617,8 @@ class Bot {
   }
   update(dt) {
     this.actT += dt; if (this.act && this.actT > this.actD) this.act = '';
-    if (!this.alive || !roundLive || frozen) { this.vel.multiplyScalar(.8); moveBody(this, 0, 0, 0, dt, false); this.ads = 0; this.av.update(dt, this); return; }
+    // '가만히' 봇: 움직이지도, 돌지도, 쏘지도 않고 제자리에 서 있기만 함 (맞으면 움찔은 함)
+    if (this.still || !this.alive || !roundLive || frozen) { this.vel.multiplyScalar(.8); moveBody(this, 0, 0, 0, dt, false); this.ads = 0; if (this.still) { this.cr = 0; this.burst = 0; } this.av.update(dt, this); return; }
     const D = this.diff, G = this.g, sees = this.canSee();
     if (sees) { if (now - this.seenT > .8) { this.reactT = [.65, .4, .22][D] + rnd(0, .15); this.aimErr.set(rnd(-1, 1), rnd(-.6, .6)).multiplyScalar([7, 4.5, 2.5][D]); } this.seenT = now; this.lastKnown = P.pos.clone(); }
     this.reactT -= dt;
@@ -2696,7 +2723,7 @@ class Remote {
 /* ================= 라운드 ================= */
 const WIN_N = 5;
 let scores = {}, myId = 'me', oppId = 'bot', roundNo = 0, roundLive = false, frozen = true, roundEnd = 0, freezeEnd = 0, mapPick = 0;
-const pickMap = () => mapPick < 0 ? (Math.random() * MAPS.length | 0) : mapPick;
+const pickMap = () => { if (mapPick >= 0) return mapPick; const pool = MAPS.map((m, i) => i).filter(i => MAPS[i].rand !== false); return pool[Math.random() * pool.length | 0]; };
 const local = {
   sc: { me: 0, bot: 0 }, r: 0, live: false, timer: null,
   start() { this.sc = { me: 0, bot: 0 }; this.r = 0; this.next(1000); },
@@ -3325,6 +3352,6 @@ refreshVM();
 resize();
 frame();
 window.__dpReady = true;
-if (/debug/.test(location.search)) window.__dp = { P, LO, NEXT, MAPS, GUNS, LOOK, Avatar, scene, vmRoot, VM, loadMap, refreshVM, setSlot, setState, startReload, fireGun, shootRay, hitTarget, impact, worldShell, dmgNum, updHUD, takeDamage, camera, colliders, get bot() { return bot; }, get opp() { return opp; }, get net() { return net; }, get frozen() { return frozen; }, get now() { return now; }, setRound(e) { roundEnd = now + e; }, get PROPS() { return PROPS; }, get walk() { return walk; }, get grid() { return { GW, GH, GX0, GZ0, GS }; }, get SPAWN() { return SPAWN; }, get MAPB() { return MAPB; }, losClear, findPath };
+if (/debug/.test(location.search)) window.__dp = { P, LO, NEXT, MAPS, GUNS, LOOK, Avatar, scene, vmRoot, VM, loadMap, refreshVM, setSlot, setState, startReload, fireGun, shootRay, hitTarget, impact, worldShell, dmgNum, updHUD, takeDamage, camera, colliders, get bot() { return bot; }, get opp() { return opp; }, get net() { return net; }, get frozen() { return frozen; }, get now() { return now; }, setRound(e) { roundEnd = now + e; }, get PROPS() { return PROPS; }, get walk() { return walk; }, get grid() { return { GW, GH, GX0, GZ0, GS }; }, get SPAWN() { return SPAWN; }, get MAPB() { return MAPB; }, losClear, findPath, pickMap };
 </script>
 </body></html>

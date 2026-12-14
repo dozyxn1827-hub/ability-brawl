@@ -8,7 +8,8 @@ const crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
 const WIN = 5;           // 이 점수를 먼저 따면 경기 승리
 const ROUND_SEC = 100;   // 라운드 제한 시간(초)
-const MAP_COUNT = 4;     // 항구·도시·정글·저택
+const MAP_COUNT = 4;     // 하얀 방·도시·정글·저택
+const RAND_MAPS = [1, 2, 3]; // 랜덤일 때 고르는 맵 (하얀 방은 빼기)
 const INDEX = path.join(__dirname, 'public', 'index.html');
 const conns = new Set();       // 살아 있는 연결 (웹소켓 + SSE)
 const sseConns = new Map();    // SSE 연결: id → 연결
@@ -142,7 +143,7 @@ function nextRound(room, ms) {
     if (room.players.length < 2) return;
     room.r++; room.live = true;
     const sides = {}; room.players.forEach((p, i) => sides[p.id] = (i + room.r + 1) % 2);
-    const map = room.map >= 0 && room.map < MAP_COUNT ? room.map : (Math.random() * MAP_COUNT | 0);
+    const map = room.map >= 0 && room.map < MAP_COUNT ? room.map : RAND_MAPS[Math.random() * RAND_MAPS.length | 0];
     both(room, { t: 'rs', r: room.r, sides, sc: room.sc, dur: ROUND_SEC, map });
     room.timer = setTimeout(() => endRound(room, null), (ROUND_SEC + 3) * 1000);
   }, ms);
