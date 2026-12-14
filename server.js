@@ -10,6 +10,15 @@ const WIN = 5;           // 이 점수를 먼저 따면 경기 승리
 const ROUND_SEC = 100;   // 라운드 제한 시간(초)
 const MAP_COUNT = 4;     // 항구·도시·정글·저택
 const INDEX = path.join(__dirname, 'public', 'index.html');
+// 친구와 연결이 안 될 때 확인용 페이지: /check
+const CHECK_PAGE = '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>서버 연결 확인</title></head>'
+  + '<body style="font:18px/1.6 sans-serif;background:#111;color:#eee;padding:24px"><h1 style="font-size:24px">듀얼 포인트 서버 연결 확인</h1><p id="r">연결 중…</p>'
+  + '<script>var r=document.getElementById("r"),t0=performance.now(),done=false;'
+  + 'var ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws");'
+  + 'ws.onopen=function(){ws.send(JSON.stringify({t:"host",name:"check"}));};'
+  + 'ws.onmessage=function(e){var m=JSON.parse(e.data);if(m.t==="room"){done=true;r.textContent="연결 성공! 응답 "+Math.round(performance.now()-t0)+"ms · 방 만들기 정상";ws.close();}};'
+  + 'ws.onerror=function(){if(!done)r.textContent="실시간 연결(웹소켓)에 실패했어요";};'
+  + 'setTimeout(function(){if(!done&&r.textContent==="연결 중…")r.textContent="10초 동안 응답이 없어요";},10000);</script></body></html>';
 
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
@@ -20,6 +29,10 @@ const server = http.createServer((req, res) => {
       res.end(buf);
     });
   } else if (url === '/health') { res.end('ok'); }
+  else if (url === '/check') {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
+    res.end(CHECK_PAGE);
+  }
   else { res.writeHead(404); res.end('not found'); }
 });
 

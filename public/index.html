@@ -15,6 +15,15 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;image-rende
 .num{font-family:Silkscreen,'Noto Sans KR',sans-serif;font-weight:400;letter-spacing:.02em}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
+<script>
+(function(){
+  function show(msg){ var b=document.getElementById('errbox'); if(!b){ b=document.createElement('div'); b.id='errbox'; b.style.cssText='position:fixed;left:8px;right:8px;bottom:8px;z-index:99;background:#3a0d0d;color:#ffe1e1;font:13px/1.5 monospace;padding:8px 10px;box-shadow:0 0 0 2px #000;max-height:40vh;overflow:auto;white-space:pre-wrap'; (document.body||document.documentElement).appendChild(b); } b.textContent += msg + '\n'; }
+  window.__showErr = show;
+  window.addEventListener('error', function(e){ if(e && e.message) show('오류: ' + e.message + (e.filename ? ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' : '')); });
+  window.addEventListener('unhandledrejection', function(e){ var r = e && e.reason; show('오류: ' + (r && r.message ? r.message : r)); });
+  setTimeout(function(){ if(!window.__dpReady && !document.getElementById('errbox')) show('게임을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요. (3D 엔진은 cdn.jsdelivr.net 에서 받아와요)'); }, 15000);
+})();
+</script>
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -196,7 +205,9 @@ const UP = new V3(0, 1, 0), YAX = new V3(0, 1, 0);
 const L_SHARP = 1, L_OCC = 3;
 
 const canvas = $('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
+catch (e) { window.__showErr && window.__showErr('이 브라우저에서 3D 그래픽(WebGL)을 켤 수 없어요. 크롬이라면 설정 → 시스템 → "가능한 경우 그래픽 가속 사용"을 켜고 크롬을 다시 열어 주세요.'); window.__dpReady = true; throw e; }
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -439,7 +450,7 @@ Object.assign(M, {
   grass: std({ map: T.grass, roughness: 1 }), dirt: std({ map: T.dirt, roughness: 1 }), stone: std({ map: T.stone, roughness: .95 }),
   bark: std({ map: T.bark, roughness: 1 }), wood: std({ map: T.wood, roughness: .55, env: .5 }), paper: std({ map: T.paper, roughness: .9 }),
   tile: std({ map: T.tile, roughness: .3, env: .6 }), ceil: std({ color: 0xe8e2d6, roughness: .9 }), rug: std({ map: T.rug, roughness: 1 }),
-  white: std({ color: 0xe9e6df, roughness: .5 }), chrome: std({ color: 0xdadfe4, roughness: .15, metalness: 1, env: 1.2 }), glassD: std({ color: 0x1a2a38, roughness: .05, metalness: .9, env: 1.4 }),
+  white: std({ color: 0xe9e6df, roughness: .5 }), glassT: std({ color: 0x9fc8e0, roughness: .05, metalness: .2, env: 1.2, transparent: true, opacity: .28, depthWrite: false }), chrome: std({ color: 0xdadfe4, roughness: .15, metalness: 1, env: 1.2 }), glassD: std({ color: 0x1a2a38, roughness: .05, metalness: .9, env: 1.4 }),
   leafA: std({ color: 0x2f5a22, roughness: .9, flatShading: true }), leafB: std({ color: 0x41702a, roughness: .9, flatShading: true }), leafC: std({ color: 0x2a4a1e, roughness: .9, flatShading: true }),
 });
 const fab = c => std({ map: T.fabric, color: c, roughness: 1 });
@@ -601,7 +612,7 @@ const MAPS = [
   { name: '항구 야드', fog: [0xc4cdd4, .011], sky: [[.18, .38, .72], [.8, .85, .88], [1, .85, .6]], sun: [40, 60, 22, 0xfff0d8, 2.3], hemi: [0xd7e6ff, 0x6e5f4c, 1.0], build: buildPort },
   { name: '도시 골목', fog: [0xb89a86, .014], sky: [[.16, .18, .38], [.98, .62, .4], [1, .6, .35]], sun: [55, 18, 30, 0xffb27a, 2.0], hemi: [0x9aa8d8, 0x5a4638, .9], build: buildCity },
   { name: '정글 유적', fog: [0x7f9a70, .03], sky: [[.36, .55, .5], [.72, .82, .68], [1, .95, .75]], sun: [25, 70, -20, 0xf4ffd6, 1.9], hemi: [0xcfe8c0, 0x3a4a22, 1.1], build: buildJungle },
-  { name: '저택 안', fog: [0x2a2420, .012], sky: [[.1, .1, .14], [.25, .22, .2], [.9, .8, .6]], sun: [30, 50, 20, 0xffe6c4, .9], hemi: [0xffe9cc, 0x5a4636, .75], build: buildHouse },
+  { name: '저택 안', fog: [0x4a3f36, .008], sky: [[.1, .1, .14], [.25, .22, .2], [.9, .8, .6]], sun: [30, 50, 20, 0xffe6c4, 1.1], hemi: [0xfff0dc, 0x8a7060, 1.35], build: buildHouse },
 ];
 let curMap = -1;
 function loadMap(i) {
@@ -616,7 +627,7 @@ function loadMap(i) {
   skyU.top.value.setRGB(...m.sky[0]); skyU.hor.value.setRGB(...m.sky[1]); skyU.sunC.value.setRGB(...m.sky[2]);
   sun.position.set(m.sun[0], m.sun[1], m.sun[2]); sun.color.set(m.sun[3]); sun.intensity = m.sun[4]; skyU.sd.value.copy(sun.position).normalize();
   hemi.color.set(m.hemi[0]); hemi.groundColor.set(m.hemi[1]); hemi.intensity = m.hemi[2];
-  mapRoot.traverse(o => { if (o.isMesh || o.isInstancedMesh) o.layers.enable(L_OCC); });
+  mapRoot.traverse(o => { if ((o.isMesh || o.isInstancedMesh) && !(o.material && o.material.transparent)) o.layers.enable(L_OCC); });
   buildGrid();
   renderer.shadowMap.needsUpdate = true;
 }
@@ -632,7 +643,7 @@ function buildPort() {
     const J = (x, z, len, ax) => jersey(x * s, z * s, len, ax);
     const S = (x, z, len, ax) => sandbags(x * s, z * s, len, ax);
     const K = (x, z, sz = 1.2, y = 0, r = 0) => crate(x * s, z * s, sz, y, r);
-    J(-23, -3.5, 3, false); J(-23, 3.5, 3, false);
+    J(-23, -3.5, 3, false); J(-23, 3.5, 3, false); B(-22.6, 0, -1.9, -22.2, 2.4, 1.9, M.concrete, true, 2);
     S(-25, -9, 3, true); S(-25, 9, 3, true);
     C(-17, -8, 6, false, 0); C(-17, -8, 6, false, 1, 2.59);
     C(-19.5, 13, 6, true, 2); K(-24.4, 13.5, 1.0); K(-23.2, 13, 1.2); K(-23.2, 13, .8, 1.2, .2);
@@ -693,12 +704,12 @@ function buildCity() {
     car(-10 * s, 2.8 * s, true, s > 0 ? 0xdedcd4 : 0x1d1f22);
     car(-21 * s, 9.2 * s, false, s > 0 ? 0x3d6b4a : 0x7a6a50);
     // 엄폐물
-    jersey(-23 * s, -2.8 * s, 2.5, false); jersey(-23 * s, 2.8 * s, 2.5, false);
+    jersey(-23 * s, -2.8 * s, 2.5, false); jersey(-23 * s, 2.8 * s, 2.5, false); B(-22.6, 0, -1.5, -22.2, 2.4, 1.5, M.hazard, true, 2);
     dumpster(-12 * s, 11.6 * s, true); dumpster(-1 * s, 10.5 * s, false); dumpster(-16 * s, -11.5 * s, true);
     B(-20.5, 0, -9.8, -18, 1.1, -8.6, M.concrete, true, 1); bush(-19.2 * s, -9.2 * s, .9);
     B(-7, 0, -9.8, -4.5, 1.1, -8.6, M.concrete, true, 1); bush(-5.7 * s, -9.2 * s, .9);
     // 버스 정류장
-    B(-8.5, 0, 7.2, -4.5, 2.3, 7.35, M.glassD, true); B(-8.6, 2.3, 6.2, -4.4, 2.42, 7.4, M.dark, false);
+    B(-8.5, 0, 7.2, -4.5, 2.3, 7.35, M.glassT, true); B(-8.6, 2.3, 6.2, -4.4, 2.42, 7.4, M.dark, false);
     B(-8.6, 0, 6.2, -8.45, 2.3, 7.35, M.dark, true); B(-4.55, 0, 6.2, -4.4, 2.3, 7.35, M.dark, true);
     lamp(-14 * s, 6.9 * s, 6); lamp(-2 * s, -6.9 * s, 6); lamp(-26 * s, -6.9 * s, 6);
     for (const x of [-28, -15]) { const h = shad(new THREE.Mesh(new THREE.CylinderGeometry(.18, .2, .7, 10), paint(0xc02a20))); h.position.set(x * s, .5, 7 * s); add(h); addCol(x * s - .2, 0, 7 * s - .2, x * s + .2, .85, 7 * s + .2); }
@@ -720,6 +731,7 @@ function buildJungle() {
   for (const s of [1, -1]) {
     const T_ = (x, z, h) => tree(x * s, z * s, h); const R = (x, z, sz) => rock(x * s, z * s, sz, M.stone);
     T_(-20, 5.5); T_(-14, -6); T_(-24, -14); T_(-9, 14); T_(-16, 17); T_(-26, 9.5); T_(-6, -17); T_(-12, -19); T_(-19, -10);
+    boxMesh(Math.min(-22.7 * s, -22.1 * s), 0, -1.9, Math.max(-22.7 * s, -22.1 * s), 2.5, 1.9, M.stone, true, 2);
     R(-18, -3.5, 1.6); R(-8, 7.5, 1.3); R(-25, 18, 1.5); R(-22.5, 3.2, 1.1); R(-22.5, -4, 1.2);
     log(-14 * s, 10 * s, 5, true); log(-20 * s, -17 * s, 4, false); log(-6 * s, -10 * s, 4, true);
     ruin(-12 * s, -13.6 * s, -12 * s + 6 * s * 1, -13 * s, 2.3);
@@ -752,6 +764,7 @@ function buildHouse() {
     F(-29.6, 0, -6, -29, 1.1, -2.5, M.wood); F(-29.6, 0, 2.5, -29, 1.1, 6, M.wood);
     F(-25.5, 0, -8, -24, .5, -6.2, fab(0x5a3a28)); plant(-29.2 * s, -20 * s); plant(-29.2 * s, 20 * s); plant(-23 * s, 8 * s);
     F(-27, 0, 9, -24, 1.0, 10.2, M.wood); F(-27, 0, -12, -26, 2.2, -9, M.wood);
+    F(-25.3, 0, -1.6, -24.8, 2.4, 1.6, M.wood);
     // 거실 (북쪽)
     const rug = new THREE.Mesh(new THREE.PlaneGeometry(6, 4), M.rug); rug.rotation.x = -Math.PI / 2; rug.position.set(-15 * s, .01, -15.5 * s); add(rug);
     sofa(-15 * s, -18.6 * s, 4.2, -s, s > 0 ? 0x4a5a78 : 0x6a4a3a);
@@ -2055,7 +2068,7 @@ function onPress(right) {
 function onRelease(right) { if (P.slot === 3 && (P.st === 'hold' || P.st === 'pull') && right === P.under) P.throwQueued = true; }
 
 /* ================= 1인칭 무기 포즈 ================= */
-const HIP = [new V3(.16, -.19, -.38), new V3(.17, -.2, -.36), new V3(.2, -.23, -.4), new V3(.19, -.21, -.37)];
+const HIP = [new V3(.16, -.19, -.38), new V3(.17, -.2, -.36), new V3(.19, -.2, -.4), new V3(.17, -.16, -.36)];
 const _p = new V3(), _r = new THREE.Euler(), _ads = new V3();
 function poseVM(dt) {
   const i = P.slot, v = VM[i], t = P.dur ? P.t / P.dur : 0, g = W(i);
@@ -2360,5 +2373,7 @@ loadMap(0);
 refreshVM();
 resize();
 frame();
+window.__dpReady = true;
+if (/debug/.test(location.search)) window.__dp = { P, LO, NEXT, MAPS, loadMap, refreshVM, setSlot, camera, get bot() { return bot; }, get frozen() { return frozen; } };
 </script>
 </body></html>
