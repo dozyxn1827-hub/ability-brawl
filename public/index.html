@@ -189,7 +189,7 @@ details summary{cursor:pointer;color:var(--ink);font-size:14px;padding:4px 0}
       <h1>DUEL<br><em>POINT</em></h1>
       <p>도트 감성 전장에서 벌이는 1대1 질주 총격전. 엄폐물이 빽빽한 좁은 맵 3개(도시·정글·저택, 20×14m)와 연습용 하얀 미로, 슬롯마다 3종의 무기. 머리 50 · 몸통 25 · 팔다리 10 피해. 달리고, 미끄러지고, 튕겨 오르는 반동을 다스리세요. 먼저 5라운드를 따내면 승리합니다.</p>
       <div class="keys">
-        <kbd>WASD</kbd><span>이동 · <b>Shift</b> 달리기 · <b>Space</b> 점프 · <b>C</b> 앉기</span>
+        <kbd>WASD</kbd><span>이동 · <b>Shift</b> 달리기(총을 견착한 채, 옆으로도) · <b>Space</b> 점프 · <b>C</b> 앉기</span>
         <kbd>Ctrl</kbd><span>달리다가 누르면 슬라이딩 (멈춰 있을 땐 앉기) · 슬라이딩 중 점프하면 속도 유지</span>
         <kbd>마우스</kbd><span>왼쪽 사격 · 오른쪽 조준(저격총은 스코프)</span>
         <kbd>1 2 3 4</kbd><span>소총 · 저격총 · 칼 · 수류탄 (휠·Q로도 교체)</span>
@@ -2164,8 +2164,8 @@ class Avatar {
     const hipY = .74 - this.crS * .4 - this.slS * .5 + bob - this.landT * this.landT * .1 + this.airT * .03;
     this.hips.position.y = hipY;
     this.flinch *= Math.exp(-dt * 8); this.flinchH *= Math.exp(-dt * 8); this.rec *= Math.exp(-dt * 13);
-    this.blade = lerp(this.blade, slot < 2 ? -.55 * (1 - this.sprT * .6) : slot === 2 ? -.25 : -.15, kf);
-    const lean = -(.06 + this.sprT * .22) * clamp(vf / 5.2, -1, 1.4) - this.crS * .16 + this.slS * .45;
+    this.blade = lerp(this.blade, slot < 2 ? -.55 * (1 - this.sprT * .2) : slot === 2 ? -.25 : -.15, kf);
+    const lean = -(.06 + this.sprT * .16) * clamp(vf / 5.2, -1, 1.4) - this.crS * .16 + this.slS * .45;
     const tP = lean + pitch * .3 + this.flinch * .35;
     // 뛸 때 어깨가 다리와 반대로 비틀리고, 머리는 앞을 보도록 되돌림
     const twist = Math.sin(this.phase) * (.05 + this.sprT * .13) * Math.min(amp, 1.2) * (1 - this.slS) * (1 - this.crS * .6);
@@ -2174,13 +2174,12 @@ class Avatar {
     this.head.rotation.set(clamp(pitch - tP + this.flinchH * .7, -.85, .85) * .9, -this.blade - twist, -.13 * this.adsS);
     const chestY = hipY + .5 - this.crS * .03;
     this.aim.position.set(0, chestY, this.slS * .1);
-    this.aim.rotation.set(pitch * (1 - this.sprT * .6), 0, 0);
+    this.aim.rotation.set(pitch * (1 - this.sprT * .15), 0, 0);
     // ---- 무기 잡는 자세 ----
     let px = 0, py = 0, pz = 0, rx = 0, ry = 0, rz = 0, hideGun = false;
     if (slot < 2) {
       px = .1; py = -.02 + this.adsS * .18; pz = -.36 + this.adsS * .04;
-      px = lerp(px, .0, this.sprT); py = lerp(py, -.06, this.sprT); pz = lerp(pz, -.24, this.sprT);
-      rx += .5 * this.sprT; ry += .62 * this.sprT; rz += .62 * this.sprT;
+      py += .06 * this.sprT; pz += .02 * this.sprT;   // 뛸 때도 견착: 총을 어깨 높이로 올려 앞으로 겨눔
       if (act === 'draw') { const d = 1 - ease(at); py -= .28 * d; rx -= 1.0 * d; }
       if (act === 'reload' || act === 'rtac') { const tl = bump(at, .02, .14, .86, .97); rz += .5 * tl; rx += .15 * tl; py += .04 * tl; px -= .04 * tl; }
       if (act === 'bolt') { const tl = bump(at, .06, .22, .76, .92); rz += .18 * tl; rx += .06 * tl; }
@@ -2204,8 +2203,8 @@ class Avatar {
     if (amp > .05) {
       const w = 1 - this.sprT, r = this.sprT * Math.min(amp, 1.2), dp = 1 - Math.abs(Math.sin(this.phase - .25)), s1 = Math.sin(this.phase);
       py += Math.sin(this.phase * 2) * .012 * amp * w; px += s1 * .008 * amp * w;
-      // 달릴 때: 걸음마다 총이 쿵 내려앉고 몸 비틀림 따라 흔들림
-      if (slot < 2) { py -= dp * .05 * r; px += s1 * .035 * r; pz += Math.cos(this.phase) * .03 * r; rz += s1 * .14 * r; ry += s1 * .1 * r; rx -= dp * .1 * r; }
+      // 달릴 때: 걸음마다 총이 쿵 내려앉고 좌우로 흔들림 (총은 어깨에 붙인 채)
+      if (slot < 2) { py -= dp * .03 * r; px += s1 * .02 * r; pz += Math.cos(this.phase) * .012 * r; rz += s1 * .06 * r; ry += s1 * .035 * r; rx -= dp * .05 * r; }
       else { py -= dp * .06 * r; px += s1 * .05 * r; pz += Math.cos(this.phase) * .1 * r; rx += Math.cos(this.phase) * .3 * r; }
     }
     this.gunHold.position.set(px, py, pz); this.gunHold.rotation.set(rx, ry, rz);
@@ -2327,7 +2326,7 @@ const P = {
   pos: new V3(), vel: new V3(), yaw: 0, pitch: 0, onGround: true, h: BODY_H, cr: 0, hp: 100, alive: true,
   slot: 0, prev: 1, ammo: [{ m: 30, r: 90 }, { m: 5, r: 15 }], nades: 2,
   st: 'idle', t: 0, dur: 0, fireCd: 0, lastShot: -9, punch: { x: 0, y: 0 }, pv: { x: 0, y: 0 }, heat: 0, fovKick: 0, sprintT: 0, sprinting: false, slide: 0, slideCd: 0, slideDir: new V3(), noSprint: 0, roll: 0, adsT: 0, kick: 0, kickR: 0,
-  eyeY: EYE_H, stride: 0, pinAt: 0, slashSide: 1, knifeHit: false, thrown: false, gait: 0, spr: 0, sprV: 0, mvS: 0, sway: { x: 0, y: 0 }, shake: 0, blindEnd: 0,
+  eyeY: EYE_H, stride: 0, pinAt: 0, slashSide: 1, knifeHit: false, thrown: false, gait: 0, spr: 0, sprV: 0, mvS: 0, strS: 0, sway: { x: 0, y: 0 }, shake: 0, blindEnd: 0,
   actN: 0, rKind: 'full', heatPeak: 0, under: false, av: null, magDropped: false,
 };
 Object.defineProperty(P, 'w', { get() { return P.slot; } });
@@ -3108,10 +3107,10 @@ function poseVM(dt) {
     if (P.st === 'hold' || P.st === 'pull') { const h = P.st === 'hold' ? 1 : ease(t); _p.y += .06 * h; _p.z += .08 * h; _r.x += -.5 * h * (P.under ? -1 : 1); _p.x += .02 * h; }
     if (P.st === 'throw') { const a = ease(t / .3), r = ease((t - .45) / .55); _p.z += (.08 - .35 * a) * (1 - r); _p.y += (.06 + (P.under ? -.12 : .08) * a) * (1 - r); _r.x += (-.5 * (P.under ? -1 : 1) + (P.under ? -.6 : 1.4) * a) * (1 - r); }
   }
-  // 달리기 자세: 총을 가슴 앞에 비스듬히 세워 들기 (총구는 왼쪽 위) — 스프링이라 들어갈 때 살짝 넘쳤다가 자리 잡음
+  // 달리기 자세: 총을 어깨에 붙여(견착) 앞으로 겨눈 채 뜀 — 스프링이라 들어갈 때 살짝 넘쳤다가 자리 잡음
   P.sprV += ((ease(P.sprintT) - P.spr) * 170 - P.sprV * 15) * dt; P.spr += P.sprV * dt;
   const spT = P.spr;
-  if (i < 2) { _p.x -= .055 * spT; _p.y -= .005 * spT; _p.z += .04 * spT; _r.y += .58 * spT; _r.x += .33 * spT; _r.z += .72 * spT; }
+  if (i < 2) { _p.lerp(_ads, .35 * Math.max(spT, 0)); _p.y -= .01 * spT; }
   else { _p.y += .03 * spT; _p.z -= .01 * spT; _r.x += .12 * spT; }   // 칼 · 수류탄: 손을 조금 올려 들고 팔을 흔들며 뜀
   if (P.slide > 0) { _r.z -= .22; _p.x -= .03; _p.y += .01; }
   P.kick *= Math.exp(-dt * (g.bolt ? 7 : 16));
@@ -3130,9 +3129,13 @@ function poseVM(dt) {
   // 걸을 때: 작게 8자로
   _p.x += s1 * .011 * wk; _p.y -= dip * .012 * wk; _r.z += s1 * .02 * wk; _r.x -= dip * .012 * wk;
   // 달릴 때: 걸음마다 총이 쿵 내려앉고, 몸이 비틀리는 쪽으로 크게 흔들리고, 팔이 앞뒤로 움직임
-  if (i < 2) {
-    _p.x += s1 * .026 * rn; _p.y -= dip * .036 * rn; _p.z += Math.cos(gt) * .016 * rn;
-    _r.z += s1 * .075 * rn; _r.y += s1 * .06 * rn; _r.x -= dip * .07 * rn;
+  // 옆으로 뛸 때: 가는 쪽으로 몸과 총이 살짝 기울고 총은 반대쪽으로 조금 뒤처짐
+  const vR = (P.vel.x * Math.cos(P.yaw) - P.vel.z * Math.sin(P.yaw)) / 7.6;
+  P.strS = lerp(P.strS || 0, P.onGround && P.slide <= 0 ? clamp(vR, -1, 1) : 0, 1 - Math.exp(-dt * 8));
+  if (i < 2) {   // 견착한 총: 걸음마다 쿵 내려앉고 좌우로 흔들림 (어깨에 붙어 있어 크게 흔들리진 않음)
+    _p.x += s1 * .014 * rn; _p.y -= dip * .02 * rn; _p.z += Math.cos(gt) * .008 * rn;
+    _r.z += s1 * .035 * rn; _r.y += s1 * .02 * rn; _r.x -= dip * .03 * rn;
+    _r.z -= P.strS * .07 * sa; _p.x -= P.strS * .012 * sa;
   } else {   // 오른팔이 두 걸음에 한 번 앞뒤로 크게 흔들림
     const pump = Math.sin(gt + .5);
     _p.y += pump * .045 * rn - dip * .02 * rn; _p.z -= pump * .075 * rn; _p.x += pump * .012 * rn;
@@ -3168,7 +3171,7 @@ function updatePlayer(dt) {
   const ctrl = K.ControlLeft || K.ControlRight;
   const crouch = K.KeyC || (ctrl && P.slide <= 0);
   P.noSprint -= dt; P.slideCd -= dt;
-  P.sprinting = (K.ShiftLeft || K.ShiftRight) && fz < -.2 && !crouch && P.slide <= 0 && !input.lmb && !input.rmb && P.noSprint <= 0 && !frozen && !['pull', 'hold', 'throw', 'slash', 'stab'].includes(P.st);
+  P.sprinting = (K.ShiftLeft || K.ShiftRight) && (fz < -.2 || Math.abs(fx) > .5) && fz < .3 && !crouch && P.slide <= 0 && !input.lmb && !input.rmb && P.noSprint <= 0 && !frozen && !['pull', 'hold', 'throw', 'slash', 'stab'].includes(P.st);
   P.sprintT = clamp(P.sprintT + (P.sprinting ? 1 : -1) * dt * 7, 0, 1);
   let speed, mx = wx, mz = wz;
   if (P.slide > 0) {
@@ -3227,14 +3230,14 @@ function updateCamera(dt) {
   camera.rotation.y = P.yaw + P.punch.x * DEG + sx + rnd(-sh, sh);
   camera.rotation.x = P.pitch + P.punch.y * DEG + sy + rnd(-sh, sh);
   P.roll = lerp(P.roll, P.slide > 0 ? -.07 : 0, 1 - Math.exp(-dt * 9));
-  if (P.alive) camera.rotation.z = P.roll + Math.sin(P.gait) * hbK * (.003 + .008 * hsp);
+  if (P.alive) camera.rotation.z = P.roll + Math.sin(P.gait) * hbK * (.003 + .008 * hsp) - (P.strS || 0) * .02 * (1 - P.adsT * .85);
   const base = 78 + ease(P.sprintT) * 6 + (P.slide > 0 ? 7 : 0);
   const tf = (P.slot < 2 ? lerp(base, w.fov, ease(P.slot === 1 ? clamp((P.adsT - .6) / .4, 0, 1) : P.adsT)) : base) + P.fovKick * (P.slot === 1 && P.adsT > .9 ? .3 : 1);
   camera.fov = lerp(camera.fov, tf, 1 - Math.exp(-dt * 22)); camera.updateProjectionMatrix(); setPtScale();
   $('spr').style.opacity = P.slide > 0 ? 1 : 0;
   const scoped = P.slot === 1 && P.adsT > .92 && P.alive;
   $('scope').classList.toggle('on', scoped); vmRoot.visible = !scoped && P.alive;
-  const sp = spreadNow(), hideX = (P.slot === 0 && P.adsT > .4) || scoped || !P.alive || P.sprintT > .5;
+  const sp = spreadNow(), hideX = (P.slot === 0 && P.adsT > .4) || scoped || !P.alive || (P.slot > 1 && P.sprintT > .5);
   xh.style.display = hideX ? 'none' : 'block';
   const gap = P.slot < 2 ? 3 + sp * 7 + P.heat * .6 : 0, show = P.slot === 0;
   xl.forEach((l, k) => {
