@@ -144,7 +144,7 @@ function nextRound(room, ms) {
     room.r++; room.live = true;
     const sides = {}; room.players.forEach((p, i) => sides[p.id] = (i + room.r + 1) % 2);
     const map = room.map >= 0 && room.map < MAP_COUNT ? room.map : RAND_MAPS[Math.random() * RAND_MAPS.length | 0];
-    both(room, { t: 'rs', r: room.r, sides, sc: room.sc, dur: ROUND_SEC, map });
+    both(room, { t: 'rs', r: room.r, sides, sc: room.sc, dur: ROUND_SEC, map, bs: room.bs });
     room.timer = setTimeout(() => endRound(room, null), (ROUND_SEC + 3) * 1000);
   }, ms);
 }
@@ -166,7 +166,7 @@ function player(c) {
     if (m.t === 'host') {
       if (me.room) return;
       me.name = String(m.name || '플레이어').slice(0, 12); me.look = cleanLook(m.look);
-      const code = newCode(); const room = { code, players: [me], sc: {}, r: 0, live: false, timer: null, map: Number.isInteger(m.map) ? m.map : 0 };
+      const code = newCode(); const room = { code, players: [me], sc: {}, r: 0, live: false, timer: null, map: Number.isInteger(m.map) ? m.map : 0, bs: [.25, .03125].includes(m.bs) ? m.bs : 1 };
       rooms.set(code, room); me.room = room;
       c.send({ t: 'room', code, id: me.id });
       return;

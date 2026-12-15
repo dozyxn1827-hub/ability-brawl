@@ -187,7 +187,7 @@ details summary{cursor:pointer;color:var(--ink);font-size:14px;padding:4px 0}
   <div class="card">
     <div class="ttl">
       <h1>DUEL<br><em>POINT</em></h1>
-      <p>도트 감성 전장에서 벌이는 1대1 질주 총격전. 엄폐물이 빽빽한 좁은 맵 3개(도시·정글·저택, 20×14m)와 연습용 하얀 미로(사다리로 벽 위도 다님), 슬롯마다 3종의 무기. 총알은 날아가는 데 시간이 걸리고 멀수록 아래로 떨어져요. 머리 50 · 몸통 25 · 팔다리 10 피해. 달리고, 미끄러지고, 튕겨 오르는 반동을 다스리세요. 먼저 5라운드를 따내면 승리합니다.</p>
+      <p>도트 감성 전장에서 벌이는 1대1 질주 총격전. 엄폐물이 빽빽한 좁은 맵 3개(도시·정글·저택, 20×14m)와 연습용 하얀 미로(사다리로 벽 위도 다님), 슬롯마다 3종의 무기. 총알은 날아가는 데 시간이 걸리고 멀수록 아래로 떨어지며, 지나간 자리에 잔상이 남아요(4배·32배 느린 총알 모드도 있어요). 머리 50 · 몸통 25 · 팔다리 10 피해. 달리고, 미끄러지고, 튕겨 오르는 반동을 다스리세요. 먼저 5라운드를 따내면 승리합니다.</p>
       <div class="keys">
         <kbd>WASD</kbd><span>이동 · <b>Shift</b> 달리기(옆으로도) · <b>Space</b> 점프 · <b>C</b> 앉기</span>
         <kbd>Ctrl</kbd><span>달리다가 누르면 슬라이딩 (멈춰 있을 땐 앉기) · 슬라이딩 중 점프하면 속도 유지</span>
@@ -217,6 +217,7 @@ details summary{cursor:pointer;color:var(--ink);font-size:14px;padding:4px 0}
       <div class="row"><label>도트 크기<select id="pix"><option value="1">끄기 (매끈하게)</option><option value="2">작게</option><option value="3" selected>보통</option><option value="4">크게</option></select></label>
       <label class="chk" style="align-self:end"><input type="checkbox" id="fs" checked>전체 화면</label></div>
       <label>맵<select id="mapSel"><option value="-1">랜덤 (라운드마다 바뀜)</option></select></label>
+      <label>총알 속도 <small style="opacity:.6">(온라인은 방장이 정한 대로)</small><select id="bspd"><option value="1" selected>보통</option><option value="0.25">느리게 (4배)</option><option value="0.03125">엄청 느리게 (32배 · 보고 피할 수 있음)</option></select></label>
       <details><summary>무기 고르기 (슬롯마다 3종)</summary><div id="lo1" class="lo"></div></details>
       <label>봇 난이도<select id="diff"><option value="-1" selected>가만히 (공격 안 함)</option><option value="0">쉬움</option><option value="1">보통</option><option value="2">어려움</option></select></label>
       <button class="btn" id="bBot">봇과 연습하기</button>
@@ -2451,13 +2452,52 @@ const PEN_MT = ['wood', 'glass', 'fabric', 'plastic', 'leaf', 'plaster'];
    총마다 속도(vel)가 있고 중력으로 조금씩 떨어짐 → 멀면 날아가는 시간만큼 앞을, 떨어지는 만큼 위를 겨눠야 맞음.
    맞았는지는 총알이 닿는 순간 판정. 내 총알만 피해를 주고(온라인은 'h'로 알림), 상대 총알은 보이기만 함 */
 const BGRAV = 14, bullets = [], _bv = new V3(), _bw = new V3();
+let BK = 1;   // 총알 속도 배율: 1 = 보통, 1/4 = 느리게, 1/32 = 엄청 느리게(4배 느린 것보다 또 8배). 중력은 BK²로 줄여서 같은 거리에선 같은 궤적 → 조준은 같고 날아가는 시간만 늘어남
+const BSPEEDS = [1, .25, .03125], okBK = v => BSPEEDS.includes(v) ? v : 1;
+const PRE = 1.1;   // 총알은 눈앞 1.1m(총구 깊이)에서 출발 — 그 사이에 벽·상대가 있으면 바로 맞음
+/* 총알이 지나간 자리에 남는 잔상: 짧은 빛줄기 조각들이 점점 옅어짐 (한 번에 그리는 인스턴스) */
+const TRAIL_N = 2400, trAge = new Float32Array(TRAIL_N), trLife = new Float32Array(TRAIL_N), trA0 = new Float32Array(TRAIL_N);
+const trGeo2 = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true); trGeo2.translate(0, .5, 0);
+const trFade = new THREE.InstancedBufferAttribute(new Float32Array(TRAIL_N), 1); trFade.setUsage(THREE.DynamicDrawUsage); trGeo2.setAttribute('aFade', trFade);
+const trMat2 = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .62, .3), transparent: true, opacity: .75, depthWrite: false, toneMapped: false });
+trMat2.onBeforeCompile = sh => {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aFade;\nvarying float vFade;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFade = aFade;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFade;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a *= vFade;');
+};
+const trailIM = new THREE.InstancedMesh(trGeo2, trMat2, TRAIL_N); trailIM.frustumCulled = false; trailIM.layers.set(L_SHARP); trailIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+{ const z = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < TRAIL_N; i++) trailIM.setMatrixAt(i, z); }
+scene.add(trailIM);
+let trNext = 0; const _tq = new THREE.Quaternion(), _tm = new THREE.Matrix4(), _ts = new V3(), _td = new V3();
+function addTrail(a, b, r, life, a0 = .65) {
+  _td.subVectors(b, a); const L = _td.length(); if (L < 1e-3) return; _td.divideScalar(L);
+  const i = trNext; trNext = (trNext + 1) % TRAIL_N;
+  _tq.setFromUnitVectors(YAX, _td); _tm.compose(a, _tq, _ts.set(r, L, r)); trailIM.setMatrixAt(i, _tm); trailIM.instanceMatrix.needsUpdate = true;
+  trAge[i] = 0; trLife[i] = life; trA0[i] = a0; trFade.array[i] = a0; trFade.needsUpdate = true;
+}
+const _tz = new THREE.Matrix4().makeScale(0, 0, 0);
+function updTrails(dt) {
+  let any = false;
+  for (let i = 0; i < TRAIL_N; i++) {
+    if (trLife[i] <= 0) continue;
+    trAge[i] += dt; const f = 1 - trAge[i] / trLife[i]; any = true;
+    if (f <= 0) { trLife[i] = 0; trFade.array[i] = 0; trailIM.setMatrixAt(i, _tz); trailIM.instanceMatrix.needsUpdate = true; }
+    else trFade.array[i] = trA0[i] * f * f;
+  }
+  if (any) trFade.needsUpdate = true;
+}
+function clearTrails() { for (let i = 0; i < TRAIL_N; i++) if (trLife[i] > 0) { trLife[i] = 0; trFade.array[i] = 0; trailIM.setMatrixAt(i, _tz); } trailIM.instanceMatrix.needsUpdate = true; trFade.needsUpdate = true; }
 // 흰 맵·밝은 하늘에서도 보이게 더하기 빛이 아니라 진한 주황 불빛 색으로 (예광탄처럼)
 const bulMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .5, .08), transparent: true, opacity: 1, depthWrite: false, toneMapped: false });
 const bulGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .72, .3), transparent: true, opacity: .38, depthWrite: false, toneMapped: false });
 const bulGeo = new THREE.CylinderGeometry(.026, .026, 1, 6, 1, true); bulGeo.translate(0, .5, 0);
-const bulGlowGeo = new THREE.CylinderGeometry(.065, .065, 1, 6, 1, true); bulGlowGeo.translate(0, .5, 0);
+const bulGlowGeo = new THREE.CylinderGeometry(.05, .05, 1, 6, 1, true); bulGlowGeo.translate(0, .5, 0);
 function spawnBullet(o, d, g, who, mz) {
-  const b = { p: o.clone(), v: d.clone().multiplyScalar(g.vel || 150), g, who, o: o.clone(), off: mz ? mz.clone().sub(o) : new V3(), start: (mz || o).clone(), dist: 0, t: 0, pen: g.pen || 0, whiz: false, done: false };
+  const k = BK, sp0 = (g.vel || 150) * k;
+  const b = { p: o.clone(), v: d.clone().multiplyScalar(sp0), sp0, k, g, who, o: o.clone(), dist: 0, t: 0, pre: PRE / sp0, pen: g.pen || 0, whiz: false, done: false };
+  // 보이는 총알은 총구에서 나옴: 총구가 실제 탄도에서 얼마나 떨어져 있는지 (앞뒤 차이는 3m 안에, 옆 차이는 12m에 걸쳐 실제 탄도로 합쳐짐)
+  const ref = o.clone().addScaledVector(d, PRE), off = mz ? mz.clone().sub(ref) : new V3(), f = off.dot(d);
+  b.offF = d.clone().multiplyScalar(f); b.offL = off.addScaledVector(d, -f);
+  b.start = (mz || ref).clone(); b.tl = b.start.clone();
   b.m = new THREE.Mesh(bulGeo, bulMat); b.m.add(new THREE.Mesh(bulGlowGeo, bulGlowMat)); b.m.visible = false;
   b.m.layers.set(L_SHARP); b.m.children[0].layers.set(L_SHARP); scene.add(b.m);
   bullets.push(b); return b;
@@ -2471,15 +2511,16 @@ function sniperTrail(a, b) {
 }
 function endBullet(b, at) {
   b.done = true; scene.remove(b.m);
+  if (at && b.k >= 1) addTrail(b.tl, at, .012, .4);   // 마지막 잔상 조각
   if (b.g.slot === 1 && at) sniperTrail(b.start, at);
 }
 function updBullets(dt) {
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
-    let rem = dt;
+    let rem = dt + b.pre; b.pre = 0;   // 처음엔 총구 깊이까지 한 번에
     while (rem > 1e-6 && !b.done) {
-      const h = Math.min(rem, 1 / 120); rem -= h;                     // 잘게 나눠서 (빠른 총알이 얇은 벽을 건너뛰지 않게)
-      const p0 = b.p, np = _bv.copy(p0).addScaledVector(b.v, h); np.y -= .5 * BGRAV * h * h; b.v.y -= BGRAV * h;
+      const h = Math.min(rem, Math.max(1 / 120, .9 / b.sp0)); rem -= h;   // 잘게 나눠서 (느린 총알은 한 걸음에 0.9m까지)
+      const gr = BGRAV * b.k * b.k, p0 = b.p, np = _bv.copy(p0).addScaledVector(b.v, h); np.y -= .5 * gr * h * h; b.v.y -= gr * h;
       const d = _bw.subVectors(np, p0); const L = d.length(); if (L < 1e-6) continue; d.divideScalar(L);
       let map = rayMap(p0, d, L);
       // 대물저격총: 얇은 나무·유리·천은 뚫고 지나감 (속도가 조금 줄어듦)
@@ -2510,22 +2551,26 @@ function updBullets(dt) {
       b.p.copy(np); b.dist += L;
     }
     b.t += dt;
-    if (!b.done && (b.t > 2.5 || b.p.y < -3 || b.dist > 250)) endBullet(b, null);
+    if (!b.done && (b.t > 2.5 / b.k || b.p.y < -3 || b.p.y > 40 || b.dist > 250 || Math.abs(b.p.x) > MAPB.x + 8 || Math.abs(b.p.z) > MAPB.z + 8)) endBullet(b, b.p.clone());   // 맵 밖으로 나간 총알은 정리
     if (b.done) { bullets.splice(i, 1); continue; }
     // 보이는 모습: 총구에서 나와서 12m쯤 가면서 실제 탄도로 합쳐짐 (내 총알도 화면을 가로질러 날아가는 게 보이게). 꼬리가 길게 늘어진 불빛
-    const head = _bv.copy(b.p).addScaledVector(b.off, Math.max(0, 1 - b.dist / 12));
+    const dd = Math.max(0, b.dist - PRE), head = _bv.copy(b.p).addScaledVector(b.offL, Math.max(0, 1 - dd / 12)).addScaledVector(b.offF, Math.max(0, 1 - dd / 3));
     const dir = _bw.copy(head).sub(b.vh || b.start); if (dir.lengthSq() < 1e-8) dir.copy(b.v); dir.normalize();   // 화면에 보이는 움직임 방향으로 꼬리
-    const len = Math.min(b.dist + .3, b.g.slot === 1 ? 4.5 : 2.6);
-    b.m.position.copy(head).addScaledVector(dir, -len); b.m.quaternion.setFromUnitVectors(YAX, dir); b.m.scale.y = len; b.m.visible = true;
+    const slow = b.k < 1, len = Math.min(head.distanceTo(b.start) + .06, (b.g.slot === 1 ? 4.5 : 2.6) * Math.max(b.k, .16));   // 총구에서 빠져나오는 만큼만 꼬리
+    b.m.position.copy(head).addScaledVector(dir, -len); b.m.quaternion.setFromUnitVectors(YAX, dir); b.m.scale.set(slow ? 1.15 : 1, len, slow ? 1.15 : 1); b.m.visible = true;
     (b.vh || (b.vh = new V3())).copy(head);
+    // 잔상: 보통 총알은 지나간 줄이 0.4초 동안 옅게 남고, 느린 총알은 0.45m마다 총알 모양 잔상이 1.6초 동안 남음
+    if (!slow && b.tl.distanceTo(head) >= 1.1) { addTrail(b.tl, head, .012, .4, .6); b.tl.copy(head); }
+    else if (slow) { let n = Math.min(10, b.tl.distanceTo(head) / .45 | 0); if (n) { const sd = _bt2.subVectors(head, b.tl).normalize(); while (n-- > 0) { b.tl.addScaledVector(sd, .45); addTrail(b.tl.clone().addScaledVector(sd, -.32), b.tl.clone(), .026, 1.6, 1); } if (b.tl.distanceTo(head) >= .45) b.tl.copy(head); } }
   }
 }
-function clearBullets() { for (const b of bullets) scene.remove(b.m); bullets.length = 0; }
+const _bt2 = new V3();
+function clearBullets() { for (const b of bullets) scene.remove(b.m); bullets.length = 0; clearTrails(); }
 // 쏘기: 눈에서 조준 방향으로 총알을 내보냄 (보이는 건 총구에서)
 function shootRay(o, d, g, who) {
   const mz = who === 'me' ? fpMuzzleView(new V3()) : (who === 'bot' && bot ? bot.av.muzzleWorld(new V3()) : null);
   spawnBullet(o, d, g, who, mz);
-  if (who === 'me') net.send({ t: 'f', o: arr(fpMuzzle(new V3())), s: arr(o), v: [+d.x.toFixed(4), +d.y.toFixed(4), +d.z.toFixed(4)], k: g.k });
+  if (who === 'me') net.send({ t: 'f', o: arr(fpMuzzle(new V3())), s: arr(o), v: [+d.x.toFixed(4), +d.y.toFixed(4), +d.z.toFixed(4)], k: g.k, bk: BK });
   combatT = now;
 }
 // 총알이 귀 옆을 스치면: "딱" 소리 + 화면이 움찔 + 어두워짐 (제압)
@@ -2777,7 +2822,7 @@ class Bot {
     this.ads = lerp(this.ads, sees && this.reactT < .35 && this.reloadT <= 0 ? 1 : 0, 1 - Math.exp(-dt * 6));
     if (sees) {
       const tgt = new V3(P.pos.x, P.pos.y + (Math.random() < [.15, .3, .5][D] ? P.eyeY - .03 : .98 - P.cr * .32), P.pos.z);
-      { const tf = tgt.distanceTo(e) / (G.vel || 150), ld = [.2, .65, 1][D]; tgt.x += P.vel.x * tf * ld; tgt.z += P.vel.z * tf * ld; tgt.y += .5 * BGRAV * tf * tf * [.5, .9, 1][D]; }
+      { const tf = tgt.distanceTo(e) / ((G.vel || 150) * BK), tl = Math.min(tf, 1.2), ld = [.2, .65, 1][D]; tgt.x += P.vel.x * tl * ld; tgt.z += P.vel.z * tl * ld; tgt.y += .5 * BGRAV * BK * BK * tf * tf * [.5, .9, 1][D]; }
       const to = tgt.sub(e); const dist = to.length();
       const dyaw = Math.atan2(-to.x, -to.z), dp = Math.asin(clamp(to.y / dist, -1, 1));
       this.aimErr.multiplyScalar(Math.exp(-dt * [1.2, 2, 3.2][D]));
@@ -2876,7 +2921,7 @@ const pickMap = () => { if (mapPick >= 0) return mapPick; const pool = MAPS.map(
 const local = {
   sc: { me: 0, bot: 0 }, r: 0, live: false, timer: null,
   start() { this.sc = { me: 0, bot: 0 }; this.r = 0; this.next(1000); },
-  next(ms) { clearTimeout(this.timer); this.timer = setTimeout(() => { this.r++; this.live = true; const flip = this.r % 2 === 0; handle({ t: 'rs', r: this.r, sides: { me: flip ? 1 : 0, bot: flip ? 0 : 1 }, sc: this.sc, dur: 100, map: pickMap() }); this.timer = setTimeout(() => this.end(), 103000); }, ms); },
+  next(ms) { clearTimeout(this.timer); this.timer = setTimeout(() => { this.r++; this.live = true; const flip = this.r % 2 === 0; handle({ t: 'rs', r: this.r, sides: { me: flip ? 1 : 0, bot: flip ? 0 : 1 }, sc: this.sc, dur: 100, map: pickMap(), bs: +($('bspd') ? $('bspd').value : 1) }); this.timer = setTimeout(() => this.end(), 103000); }, ms); },
   dead(who, w, hs) {
     if (!this.live) return; this.live = false; clearTimeout(this.timer);
     const win = who === 'me' ? 'bot' : 'me'; this.sc[win]++; const mo = this.sc[win] >= WIN_N;
@@ -2897,13 +2942,13 @@ function spawnMe(side) {
 function handle(m) {
   switch (m.t) {
     case 'rs': {
-      loadMap(m.map ?? 0); clearWorldFx(); clearBullets();
+      loadMap(m.map ?? 0); clearWorldFx(); clearBullets(); BK = okBK(m.bs);
       roundNo = m.r; scores = m.sc; roundLive = true; frozen = true; freezeEnd = now + 3; roundEnd = now + 3 + m.dur;
       for (const n of nades) scene.remove(n.m); nades.length = 0;
       spawnMe(m.sides[myId]);
       if (mode === 'bot') bot.reset(SPAWN[m.sides.bot]); else if (opp) { opp.hp = 100; opp.alive = true; }
       const a = scores[myId] || 0, b = scores[oppId] || 0, fin = a === WIN_N - 1 && b === WIN_N - 1, mp = a === WIN_N - 1 || b === WIN_N - 1;
-      setMsg(`라운드 ${m.r}`, MAPS[curMap].name + (fin ? ' · 결승 라운드!' : mp ? ' · 매치 포인트!' : ''), 2.6);
+      setMsg(`라운드 ${m.r}`, MAPS[curMap].name + (BK < .1 ? ' · 엄청 느린 총알 (32배)' : BK < 1 ? ' · 느린 총알 (4배)' : '') + (fin ? ' · 결승 라운드!' : mp ? ' · 매치 포인트!' : ''), 2.6);
       if (mp) SFX.sting(fin); else SFX.beep(660);
       rfx.reset(); updHUD(); break;
     }
@@ -2923,7 +2968,7 @@ function handle(m) {
     case 's': if (opp) opp.set(m); break;
     case 'f': if (opp) {
       const g = GK[m.k] || GK.ar, o = new V3(...m.o), so = m.s ? new V3(...m.s) : o, d = m.v ? new V3(...m.v).normalize() : new V3(0, 0, -1);
-      spawnBullet(so, d, g, 'opp', opp.av.muzzleWorld(new V3())); opp.av.fire(); flashL2.position.copy(o); flashL2.intensity = 30; SFX.gun(g.snd, o); noiseEvent = now; combatT = now;
+      { const k0 = BK; if (m.bk) BK = okBK(m.bk); spawnBullet(so, d, g, 'opp', opp.av.muzzleWorld(new V3())); BK = k0; } opp.av.fire(); flashL2.position.copy(o); flashL2.intensity = 30; SFX.gun(g.snd, o); noiseEvent = now; combatT = now;
     } break;
     case 'h': takeDamage(m.d, m.p, m.w, new V3(...m.fx), m.dir ? new V3(...m.dir) : null); break;
     case 'k': if (opp) SFX.swish(.4 * spatial(opp.pos)[0]); break;
@@ -3418,7 +3463,7 @@ function frame() {
   requestAnimationFrame(frame);
   const tn = performance.now(); let dt = Math.min(.05, (tn - last) / 1000); last = tn; now += dt;
   const hold = window.__dpHold;   // 테스트용: 게임 진행을 멈추고 그리기만
-  if (hold) { hold(dt); updProps(dt); updChips(dt); updTracers(dt); flashL.intensity *= Math.exp(-dt * 40); flashL2.intensity *= Math.exp(-dt * 40); updDnums(dt); for (const p of [sparks, fire, smoke, dust]) p.update(dt); }
+  if (hold) { const hd = hold(dt), e = typeof hd === 'number' ? hd : dt; updTrails(e); updProps(e); updChips(e); updTracers(e); flashL.intensity *= Math.exp(-e * 40); flashL2.intensity *= Math.exp(-e * 40); updDnums(e); for (const p of [sparks, fire, smoke, dust]) p.update(e); }
   else {
   if (playing) {
     if (frozen && now > freezeEnd && roundLive) { frozen = false; setMsg('시작!', '', .8); SFX.beep(990, .2); }
@@ -3435,7 +3480,7 @@ function frame() {
     vmRoot.visible = false;
   }
   if (playing) updMeAv(dt);
-  updNades(dt); updBullets(dt); updTracers(dt); updSmokes(dt); updProps(dt); updChips(dt); updDnums(dt); updTension(dt);
+  updNades(dt); updBullets(dt); updTrails(dt); updTracers(dt); updSmokes(dt); updProps(dt); updChips(dt); updDnums(dt); updTension(dt);
   // 총을 오래 쏘면 총구에서 연기가 피어오름
   if (playing && P.alive && P.slot < 2 && P.heatPeak >= 7 && now - P.lastShot > .12 && now - P.lastShot < 1.8 && vmRoot.visible) { if (Math.random() < dt * 22) smoke.add(fpMuzzle(new V3()), new V3(rnd(-.05, .05), rnd(.2, .35), rnd(-.05, .05)), rnd(.05, .09), rnd(.9, 1.4), .82, .82, .82, .16 * (1 - (now - P.lastShot) / 1.8), { grow: .22, drag: .8 }); }
   else if (now - P.lastShot > 2) P.heatPeak = 0;
@@ -3505,7 +3550,7 @@ $('bBot').onclick = () => {
   bot = new Bot(+$('diff').value); opp = bot;
   startPlaying(); enterFull(); local.start();
 };
-$('bHost').onclick = () => { readName(); initAudio(); enterFull(); mode = 'online'; net.connect(() => net.send({ t: 'host', name: myName, map: mapPick, look: myLook })); };
+$('bHost').onclick = () => { readName(); initAudio(); enterFull(); mode = 'online'; net.connect(() => net.send({ t: 'host', name: myName, map: mapPick, look: myLook, bs: +$('bspd').value })); };
 $('bJoin').onclick = () => {
   const c = $('jc').value.trim().toUpperCase(); if (c.length !== 4) { status('4글자 방 코드를 입력해 주세요.'); return; }
   readName(); initAudio(); enterFull(); mode = 'online'; net.connect(() => net.send({ t: 'join', code: c, name: myName, look: myLook }));
@@ -3556,6 +3601,6 @@ refreshVM();
 resize();
 frame();
 window.__dpReady = true;
-if (/debug/.test(location.search)) window.__dp = { P, LO, NEXT, MAPS, GUNS, LOOK, Avatar, scene, vmRoot, VM, loadMap, refreshVM, setSlot, setState, startReload, fireGun, shootRay, hitTarget, impact, worldShell, dmgNum, updHUD, takeDamage, camera, colliders, get bot() { return bot; }, get opp() { return opp; }, get net() { return net; }, get frozen() { return frozen; }, get now() { return now; }, setRound(e) { roundEnd = now + e; }, get PROPS() { return PROPS; }, get walk() { return walk; }, get grid() { return { GW, GH, GX0, GZ0, GS }; }, get SPAWN() { return SPAWN; }, get MAPB() { return MAPB; }, losClear, findPath, pickMap, poseVM, updateCamera, bullets, spawnBullet, updBullets, BGRAV, get LADDERS() { return LADDERS; }, ladderAt };
+if (/debug/.test(location.search)) window.__dp = { P, LO, NEXT, MAPS, GUNS, LOOK, Avatar, scene, vmRoot, VM, loadMap, refreshVM, setSlot, setState, startReload, fireGun, shootRay, hitTarget, impact, worldShell, dmgNum, updHUD, takeDamage, camera, colliders, get bot() { return bot; }, get opp() { return opp; }, get net() { return net; }, get frozen() { return frozen; }, get now() { return now; }, setRound(e) { roundEnd = now + e; }, get PROPS() { return PROPS; }, get walk() { return walk; }, get grid() { return { GW, GH, GX0, GZ0, GS }; }, get SPAWN() { return SPAWN; }, get MAPB() { return MAPB; }, losClear, findPath, pickMap, poseVM, updateCamera, bullets, spawnBullet, updBullets, BGRAV, get LADDERS() { return LADDERS; }, ladderAt, get BK() { return BK; }, setBK(k) { BK = k; }, updTrails, get local() { return local; } };
 </script>
 </body></html>
