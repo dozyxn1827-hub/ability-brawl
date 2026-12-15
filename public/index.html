@@ -187,9 +187,9 @@ details summary{cursor:pointer;color:var(--ink);font-size:14px;padding:4px 0}
   <div class="card">
     <div class="ttl">
       <h1>DUEL<br><em>POINT</em></h1>
-      <p>도트 감성 전장에서 벌이는 1대1 질주 총격전. 엄폐물이 빽빽한 좁은 맵 3개(도시·정글·저택, 20×14m)와 연습용 하얀 미로, 슬롯마다 3종의 무기. 머리 50 · 몸통 25 · 팔다리 10 피해. 달리고, 미끄러지고, 튕겨 오르는 반동을 다스리세요. 먼저 5라운드를 따내면 승리합니다.</p>
+      <p>도트 감성 전장에서 벌이는 1대1 질주 총격전. 엄폐물이 빽빽한 좁은 맵 3개(도시·정글·저택, 20×14m)와 연습용 하얀 미로(사다리로 벽 위도 다님), 슬롯마다 3종의 무기. 총알은 날아가는 데 시간이 걸리고 멀수록 아래로 떨어져요. 머리 50 · 몸통 25 · 팔다리 10 피해. 달리고, 미끄러지고, 튕겨 오르는 반동을 다스리세요. 먼저 5라운드를 따내면 승리합니다.</p>
       <div class="keys">
-        <kbd>WASD</kbd><span>이동 · <b>Shift</b> 달리기(총을 견착한 채, 옆으로도) · <b>Space</b> 점프 · <b>C</b> 앉기</span>
+        <kbd>WASD</kbd><span>이동 · <b>Shift</b> 달리기(옆으로도) · <b>Space</b> 점프 · <b>C</b> 앉기</span>
         <kbd>Ctrl</kbd><span>달리다가 누르면 슬라이딩 (멈춰 있을 땐 앉기) · 슬라이딩 중 점프하면 속도 유지</span>
         <kbd>마우스</kbd><span>왼쪽 사격 · 오른쪽 조준(저격총은 스코프)</span>
         <kbd>1 2 3 4</kbd><span>소총 · 저격총 · 칼 · 수류탄 (휠·Q로도 교체)</span>
@@ -533,6 +533,26 @@ const paint = c => setMT(std({ color: c, roughness: .28, metalness: .45, env: 1 
 const mapRoot = new THREE.Group(); scene.add(mapRoot);
 const colliders = [];
 let MAPB = { x: 10, z: 7 }, SPAWN = [{ x: -8.8, z: 0, yaw: -Math.PI / 2 }, { x: 8.8, z: 0, yaw: Math.PI / 2 }];
+// 사다리: (fx, fz) 벽 면 가운데, (nx, nz) 벽에서 통로 쪽으로 향하는 방향, top 꼭대기 높이
+let LADDERS = [];
+const M_ladder = new THREE.MeshStandardMaterial({ color: 0x3b4047, roughness: .45, metalness: .65 }); M_ladder.userData.mt = 'metal';
+function addLadder(fx, fz, nx, nz, top) {
+  const g = new THREE.Group(), tx = -nz, tz = nx;          // 벽을 따라가는 방향
+  g.position.set(fx + nx * .07, 0, fz + nz * .07); g.rotation.y = Math.atan2(tx, tz) - Math.PI / 2; add(g);
+  const H = top + .25;
+  for (const s of [-.28, .28]) { const r = shad(new THREE.Mesh(new THREE.BoxGeometry(.06, H, .07), M_ladder)); r.position.set(s, H / 2, 0); g.add(r); }
+  for (let y = .3; y < top + .05; y += .3) { const r = shad(new THREE.Mesh(new THREE.BoxGeometry(.56, .045, .045), M_ladder)); r.position.set(0, y, 0); g.add(r); }
+  for (const y of [.15, top - .25]) for (const s of [-.28, .28]) { const b = shad(new THREE.Mesh(new THREE.BoxGeometry(.08, .04, .11), M_ladder)); b.position.set(s, y, .05); g.add(b); }   // 벽에 고정하는 쇠
+  LADDERS.push({ fx, fz, nx, nz, top, cx: fx, cz: fz });
+}
+// 사다리 앞(벽에서 0~0.62m, 폭 0.9m)에 있으면 그 사다리
+function ladderAt(p) {
+  for (const L of LADDERS) {
+    const dx = p.x - L.fx, dz = p.z - L.fz, out = dx * L.nx + dz * L.nz, side = dx * -L.nz + dz * L.nx;
+    if (out > -.05 && out < .62 && Math.abs(side) < .45 && p.y > -.2 && p.y < L.top + .35) return L;
+  }
+  return null;
+}
 function addCol(x0, y0, z0, x1, y1, z1, mt = 'concrete') {
   const b = new THREE.Box3(new V3(Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)), new V3(Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)));
   b.mt = mt; colliders.push(b); return b;
@@ -735,7 +755,7 @@ function shelf(x0, z0, x1, z1, h = 2.1) {
   boxMesh(x0, 0, z0, x1, h, z1, ax ? [M.wood, M.wood, M.wood, M.wood, M_books, M_books] : [M_books, M_books, M.wood, M.wood, M.wood, M.wood], true, 1);
 }
 
-/* ================= 맵 4종 (20×14m) — 0번은 하얀 미로(랜덤에서 빠짐) ================= */
+/* ================= 맵 4종 (20×14m) — 0번은 하얀 미로(30×21m, 벽 위로 다님 · 사다리, 랜덤에서 빠짐) ================= */
 const MAPS = [
   { name: '하얀 미로', rand: false, fog: [0xe6eaee, .008], sky: [[.42, .6, .86], [.86, .9, .94], [1, .95, .86]], sun: [14, 50, 9, 0xffffff, 1.8], hemi: [0xf2f5ff, 0xdcdad4, 1.05], build: buildWhite },
   { name: '도시 골목', fog: [0xb89a86, .018], sky: [[.16, .18, .38], [.98, .62, .4], [1, .6, .35]], sun: [40, 14, 22, 0xffb27a, 2.0], hemi: [0x9aa8d8, 0x5a4638, .95], build: buildCity },
@@ -749,7 +769,7 @@ function loadMap(i) {
   colliders.length = 0; clearWorldFx();
   for (const c of smokes) for (const s of c.sp) scene.remove(s); smokes.length = 0;
   const m = MAPS[i];
-  MAPB = { x: 10, z: 7 }; SPAWN = [{ x: -8.8, z: 0, yaw: -Math.PI / 2 }, { x: 8.8, z: 0, yaw: Math.PI / 2 }];
+  MAPB = { x: 10, z: 7 }; SPAWN = [{ x: -8.8, z: 0, yaw: -Math.PI / 2 }, { x: 8.8, z: 0, yaw: Math.PI / 2 }]; LADDERS = [];
   m.build(); flushSand();
   scene.fog.color.set(m.fog[0]); scene.fog.density = m.fog[1];
   skyU.top.value.setRGB(...m.sky[0]); skyU.hor.value.setRGB(...m.sky[1]); skyU.sunC.value.setRGB(...m.sky[2]);
@@ -808,9 +828,11 @@ const MAZE = [
   '+-+-+-+-+-+-+-+-+-+-+',
 ];
 function buildWhite() {
-  ground(M.wtile, [30, 27]);              // 60×54m 바닥 → 1m 타일 (줄눈이 정수 좌표에 맞음)
-  perimeter(M.wtileW, 3, 2);              // 바깥 벽 (높이 3m)
-  const X0 = -MAPB.x, Z0 = -MAPB.z, T = .1, WH = 3, R = MAZE.length - 1, C = MAZE[0].length - 1;
+  // 1.5배 넓은 미로: 30×21m, 3m 칸. 벽은 1.1m 두께라 위로 걸어 다닐 수 있고, 사다리로 오르내림
+  MAPB = { x: 15, z: 10.5 }; SPAWN = [{ x: -13.2, z: 0, yaw: -Math.PI / 2 }, { x: 13.2, z: 0, yaw: Math.PI / 2 }];
+  ground(M.wtile, [35, 30.5]);            // 70×61m 바닥 → 1m 타일 (줄눈이 맵 가장자리와 맞음)
+  perimeter(M.wtileW, 4.6, 2);            // 바깥 벽은 4.6m라 벽 위에서도 못 넘어감
+  const U = 1.5, X0 = -MAPB.x, Z0 = -MAPB.z, T = .55, WH = 3, R = MAZE.length - 1, C = MAZE[0].length - 1;
   const ch = (i, j) => (i >= 0 && i <= C && j >= 0 && j <= R) ? MAZE[j][i] : ' ';
   const isH = (i, j) => ch(i, j) === '-', isV = (i, j) => ch(i, j) === '|';
   const wall = (x0, z0, x1, z1) => boxMesh(x0, 0, z0, x1, WH, z1, M.wtileW, true, 2);
@@ -819,19 +841,26 @@ function buildWhite() {
     if (!isH(i, j) || isH(i - 2, j)) continue;
     let k = i; while (k + 2 < C && isH(k + 2, j)) k += 2;
     const a = i - 1, b = k + 1, thru = (c) => isV(c, j - 1) && isV(c, j + 1);
-    const x0 = a === 0 ? X0 : X0 + a + (thru(a) ? T : -T), x1 = b === C ? X0 + C : X0 + b + (thru(b) ? -T : T);
-    wall(x0, Z0 + j - T, x1, Z0 + j + T); i = k;
+    const x0 = a === 0 ? X0 : X0 + a * U + (thru(a) ? T : -T), x1 = b === C ? X0 + C * U : X0 + b * U + (thru(b) ? -T : T);
+    wall(x0, Z0 + j * U - T, x1, Z0 + j * U + T); i = k;
   }
   // 세로벽: 가로벽이 모서리를 덮는 곳에서는 끊고 그 면에서 멈춤 (면이 겹쳐 깜빡이지 않게)
   for (let i = 2; i < C; i += 2) {
     const covered = (r) => { const l = isH(i - 1, r), rt = isH(i + 1, r); return (l && rt) || ((l || rt) && !(isV(i, r - 1) && isV(i, r + 1))); };
-    const endZ = (r, dir) => (r === 0 || r === R) ? Z0 + r : (isH(i - 1, r) || isH(i + 1, r)) ? Z0 + r + dir * T : Z0 + r - dir * T;
+    const endZ = (r, dir) => (r === 0 || r === R) ? Z0 + r * U : (isH(i - 1, r) || isH(i + 1, r)) ? Z0 + r * U + dir * T : Z0 + r * U - dir * T;
     for (let j = 1; j < R; j += 2) {
       if (!isV(i, j)) continue;
       let k = j; while (k + 2 < R && isV(i, k + 2) && !covered(k + 1)) k += 2;
-      wall(X0 + i - T, endZ(j - 1, 1), X0 + i + T, endZ(k + 1, -1)); j = k;
+      wall(X0 + i * U - T, endZ(j - 1, 1), X0 + i * U + T, endZ(k + 1, -1)); j = k;
     }
   }
+  // 사다리: 칸 (c, r)의 dir 쪽 벽에 붙임 — 180° 돌린 자리에도 똑같이 (양쪽 공평)
+  const DIRS = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] }, OPP = { N: 'S', S: 'N', W: 'E', E: 'W' };
+  const put = (c, r, d) => {
+    const [dx, dz] = DIRS[d], cx = X0 + (2 * c + 1) * U, cz = Z0 + (2 * r + 1) * U;
+    addLadder(cx + dx * (U - T), cz + dz * (U - T), -dx, -dz, WH);
+  };
+  for (const [c, r, d] of [[0, 3, 'N'], [4, 3, 'W'], [3, 0, 'S']]) { put(c, r, d); put(9 - c, 6 - r, OPP[d]); }
 }
 // (예전 항구 야드 — 지금은 쓰지 않음)
 function buildPort() {
@@ -1459,6 +1488,8 @@ const SFX = {
     const t = AC.currentTime, o = out(a * v * (occ ? .8 : 1), pan, 0, occ ? 650 : 0);
     nz(o, t, .09, 'lowpass', rnd(350, 600), 1, .9, .08); nz(o, t, .05, 'bandpass', rnd(1800, 2600), 2, .25, .04);
   },
+  // 사다리 디딤대 밟는 쇳소리
+  rung(a = .22) { if (!AC) return; const t = AC.currentTime, o = out(a); tone(o, t, 'triangle', rnd(520, 640), rnd(380, 450), .5, .09); nz(o, t, .05, 'bandpass', rnd(1500, 2100), 3, .6, .045); tone(o, t, 'sine', rnd(1900, 2300), 0, .12, .07); },
   // 달릴 때 걸음마다 총·장비가 덜그럭
   gear(a = .1) { if (!AC) return; const t = AC.currentTime, o = out(a); nz(o, t, .05, 'bandpass', rnd(2400, 3400), 4, .7, .045); tone(o, t + rnd(0, .02), 'triangle', rnd(1700, 2300), 0, .22, .05); tone(o, t + rnd(.025, .05), 'sine', rnd(3200, 4300), 0, .1, .04); nz(o, t + .01, .07, 'bandpass', 900, .8, .25, .06); },
   land() { if (!AC) return; const t = AC.currentTime, o = out(.5); nz(o, t, .18, 'lowpass', 300, 1, 1, .16); },
@@ -1877,14 +1908,14 @@ T.chev = tex(64, 64, (g) => { g.strokeStyle = '#ffb030'; g.lineWidth = 5; g.begi
 /* ================= 무기 정의 ================= */
 const GUNS = [
   [
-    { k: 'ar', name: 'VK-4 돌격소총', mag: 30, res: 90, rate: .094, auto: true, dmg: { h: 50, b: 25, a: 10, l: 10 }, reload: 2.2, draw: .6, fov: 56, adsT: .16, hip: 1.5, move: 1.6, air: 4, ads: .3, speed: 1, kick: { up: 22, side: 10, k: 150, d: 15 }, snd: 'ar', build: buildAR, desc: '연사·명중 모두 무난한 기본 소총' },
-    { k: 'smg', name: '와스프 기관단총', mag: 35, res: 105, rate: .066, auto: true, dmg: { h: 50, b: 25, a: 10, l: 10 }, reload: 1.8, draw: .45, fov: 62, adsT: .12, hip: 1.6, move: .6, air: 2.5, ads: .45, speed: 1.08, kick: { up: 13, side: 12, k: 170, d: 16 }, snd: 'smg', build: buildSMG, desc: '엄청 빠른 연사, 뛰면서 쏴도 정확' },
-    { k: 'br', name: 'BR-12 전투소총', mag: 20, res: 60, rate: .15, auto: true, dmg: { h: 50, b: 25, a: 10, l: 10 }, reload: 2.5, draw: .7, fov: 46, adsT: .2, hip: 2.0, move: 2.0, air: 5, ads: .12, speed: .95, kick: { up: 22, side: 6, k: 130, d: 14 }, snd: 'br', build: buildBR, desc: '느리지만 반동이 작고 정확함, 배율 조준경' },
+    { k: 'ar', vel: 150, name: 'VK-4 돌격소총', mag: 30, res: 90, rate: .094, auto: true, dmg: { h: 50, b: 25, a: 10, l: 10 }, reload: 2.2, draw: .6, fov: 56, adsT: .16, hip: 1.5, move: 1.6, air: 4, ads: .3, speed: 1, kick: { up: 22, side: 10, k: 150, d: 15 }, snd: 'ar', build: buildAR, desc: '연사·명중 모두 무난한 기본 소총' },
+    { k: 'smg', vel: 125, name: '와스프 기관단총', mag: 35, res: 105, rate: .066, auto: true, dmg: { h: 50, b: 25, a: 10, l: 10 }, reload: 1.8, draw: .45, fov: 62, adsT: .12, hip: 1.6, move: .6, air: 2.5, ads: .45, speed: 1.08, kick: { up: 13, side: 12, k: 170, d: 16 }, snd: 'smg', build: buildSMG, desc: '엄청 빠른 연사, 뛰면서 쏴도 정확' },
+    { k: 'br', vel: 170, name: 'BR-12 전투소총', mag: 20, res: 60, rate: .15, auto: true, dmg: { h: 50, b: 25, a: 10, l: 10 }, reload: 2.5, draw: .7, fov: 46, adsT: .2, hip: 2.0, move: 2.0, air: 5, ads: .12, speed: .95, kick: { up: 22, side: 6, k: 130, d: 14 }, snd: 'br', build: buildBR, desc: '느리지만 반동이 작고 정확함, 배율 조준경' },
   ],
   [
-    { k: 'bolt', name: 'L-90 저격총', mag: 5, res: 15, rate: 1.4, auto: false, bolt: 1.2, dmg: { h: 50, b: 25, a: 10, l: 10 }, reload: 3.1, draw: .85, fov: 17, adsT: .24, hip: 9, move: 6, air: 12, ads: 0, speed: .9, kick: { up: 78, side: 16, k: 70, d: 10 }, snd: 'sniper', scope: 1, build: buildBolt, desc: '가장 정확함, 볼트를 당겨야 다음 발' },
-    { k: 'dmr', name: 'MR-7 지정사수소총', mag: 10, res: 30, rate: .3, auto: false, dmg: { h: 50, b: 25, a: 10, l: 10 }, reload: 2.6, draw: .7, fov: 30, adsT: .2, hip: 4, move: 4, air: 9, ads: .05, speed: .95, kick: { up: 48, side: 12, k: 110, d: 12 }, snd: 'dmr', scope: 1, build: buildDMR, desc: '반자동이라 빠르게 연달아 쏠 수 있음' },
-    { k: 'amr', name: 'HX-50 대물저격총', mag: 3, res: 9, rate: 2, auto: false, bolt: 1.8, dmg: { h: 50, b: 25, a: 10, l: 10 }, pen: 1, reload: 3.8, draw: 1.1, fov: 12, adsT: .32, hip: 12, move: 8, air: 14, ads: 0, speed: .82, kick: { up: 120, side: 22, k: 55, d: 9 }, snd: 'amr', scope: 1, build: buildAMR, desc: '얇은 나무·유리·천은 뚫고 나감, 무겁고 느림' },
+    { k: 'bolt', vel: 260, name: 'L-90 저격총', mag: 5, res: 15, rate: 1.4, auto: false, bolt: 1.2, dmg: { h: 50, b: 25, a: 10, l: 10 }, reload: 3.1, draw: .85, fov: 17, adsT: .24, hip: 9, move: 6, air: 12, ads: 0, speed: .9, kick: { up: 78, side: 16, k: 70, d: 10 }, snd: 'sniper', scope: 1, build: buildBolt, desc: '가장 정확함, 볼트를 당겨야 다음 발' },
+    { k: 'dmr', vel: 220, name: 'MR-7 지정사수소총', mag: 10, res: 30, rate: .3, auto: false, dmg: { h: 50, b: 25, a: 10, l: 10 }, reload: 2.6, draw: .7, fov: 30, adsT: .2, hip: 4, move: 4, air: 9, ads: .05, speed: .95, kick: { up: 48, side: 12, k: 110, d: 12 }, snd: 'dmr', scope: 1, build: buildDMR, desc: '반자동이라 빠르게 연달아 쏠 수 있음' },
+    { k: 'amr', vel: 300, name: 'HX-50 대물저격총', mag: 3, res: 9, rate: 2, auto: false, bolt: 1.8, dmg: { h: 50, b: 25, a: 10, l: 10 }, pen: 1, reload: 3.8, draw: 1.1, fov: 12, adsT: .32, hip: 12, move: 8, air: 14, ads: 0, speed: .82, kick: { up: 120, side: 22, k: 55, d: 9 }, snd: 'amr', scope: 1, build: buildAMR, desc: '얇은 나무·유리·천은 뚫고 나감, 무겁고 느림' },
   ],
   [
     { k: 'knife', name: '전술 나이프', melee: { l: 45, h: 75, bl: 90, bh: 150, rl: 2.4, rh: 2.0, dl: .5, dh: .9 }, speed: 1.12, draw: .45, build: buildKnife, desc: '빠른 베기, 등 뒤 찌르기 한 방' },
@@ -2119,7 +2150,8 @@ class Avatar {
   }
   update(dt, e) {
     const g = this.g; g.visible = !this.hidden;
-    g.position.copy(e.pos); g.rotation.set(0, e.yaw, 0);
+    let fy = e.yaw; if (e.lc) { const L = ladderAt(e.pos); if (L) fy = Math.atan2(L.nx, L.nz); }   // 사다리 탈 땐 벽을 봄
+    g.position.copy(e.pos); g.rotation.set(0, fy, 0);
     if (e.vel) this.vel.copy(e.vel);
     if (!e.alive) {
       if (!this.broken && !this.hidden) this.breakApart(e.killDir, e.killPart);
@@ -2134,10 +2166,10 @@ class Avatar {
     if (ak !== this.actKey) { this.actKey = ak; if (act === 'slash') this.side *= -1; this.magOut = false; this.boltEj = false; }
     const pitch = e.pitch || 0, kf = 1 - Math.exp(-dt * 10);
     // ---- 다리: 걷기 · 달리기 · 옆걸음 · 뒷걸음 · 앉기 · 점프 · 슬라이딩 ----
-    const sy = Math.sin(e.yaw), cy = Math.cos(e.yaw);
+    const sy = Math.sin(fy), cy = Math.cos(fy);
     const vx = e.vel ? e.vel.x : 0, vz = e.vel ? e.vel.z : 0;
     const vf = -vx * sy - vz * cy, vr = vx * cy - vz * sy, hs = Math.hypot(vf, vr);
-    const ground = e.onGround !== false, slide = !!e.sl;
+    const climb = !!e.lc, ground = e.onGround !== false || climb, slide = !!e.sl && !climb;
     this.crS = lerp(this.crS, slide ? 0 : (e.cr || 0), kf);
     this.slS = lerp(this.slS, slide ? 1 : 0, 1 - Math.exp(-dt * 14));
     this.sprT = lerp(this.sprT, e.sp && hs > 4 ? 1 : 0, 1 - Math.exp(-dt * 8));
@@ -2151,12 +2183,14 @@ class Avatar {
     this.airT = lerp(this.airT, !ground && !slide ? 1 : 0, 1 - Math.exp(-dt * 12));
     if (ground && !this.wasG) this.landT = 1; this.wasG = ground; this.landT = Math.max(0, this.landT - dt * 4.5);
     const swing = (.6 + this.sprT * .4) * amp, kneeK = (1.0 + this.sprT * .7) * amp;
+    if (climb) this.clPh = (this.clPh || 0) + dt * Math.min(12, Math.abs(this.vel.y) * 5.5);
     this.legs.forEach((Lg, i) => {
       const ph = this.phase + i * Math.PI, s = Math.sin(ph) * dirS, lift = Math.max(0, Math.cos(ph));
       let th = s * swing * (1 - this.crS * .5), kn = -(lift * kneeK + .06 * amp) * (1 - this.crS * .3);
       th += this.crS * 1.12; kn -= this.crS * 1.95;
       th = lerp(th, i ? -.25 : .8, this.airT); kn = lerp(kn, i ? -.5 : -1.25, this.airT);
       th = lerp(th, i ? 1.45 : .3, this.slS); kn = lerp(kn, i ? -.08 : -1.7, this.slS);
+      if (climb) { const c = Math.max(0, Math.sin(this.clPh + i * Math.PI)); th = .5 + .6 * c; kn = -(.7 + 1.0 * c); }   // 사다리: 무릎을 번갈아 올림
       Lg.th.rotation.set(th, 0, 0); Lg.kn.rotation.set(kn, 0, 0);
     });
     // ---- 골반 · 몸통 · 머리 ----
@@ -2164,8 +2198,8 @@ class Avatar {
     const hipY = .74 - this.crS * .4 - this.slS * .5 + bob - this.landT * this.landT * .1 + this.airT * .03;
     this.hips.position.y = hipY;
     this.flinch *= Math.exp(-dt * 8); this.flinchH *= Math.exp(-dt * 8); this.rec *= Math.exp(-dt * 13);
-    this.blade = lerp(this.blade, slot < 2 ? -.55 * (1 - this.sprT * .2) : slot === 2 ? -.25 : -.15, kf);
-    const lean = -(.06 + this.sprT * .16) * clamp(vf / 5.2, -1, 1.4) - this.crS * .16 + this.slS * .45;
+    this.blade = lerp(this.blade, climb ? 0 : slot < 2 ? -.55 * (1 - this.sprT * .6) : slot === 2 ? -.25 : -.15, kf);
+    const lean = climb ? .12 : -(.06 + this.sprT * .22) * clamp(vf / 5.2, -1, 1.4) - this.crS * .16 + this.slS * .45;
     const tP = lean + pitch * .3 + this.flinch * .35;
     // 뛸 때 어깨가 다리와 반대로 비틀리고, 머리는 앞을 보도록 되돌림
     const twist = Math.sin(this.phase) * (.05 + this.sprT * .13) * Math.min(amp, 1.2) * (1 - this.slS) * (1 - this.crS * .6);
@@ -2174,12 +2208,13 @@ class Avatar {
     this.head.rotation.set(clamp(pitch - tP + this.flinchH * .7, -.85, .85) * .9, -this.blade - twist, -.13 * this.adsS);
     const chestY = hipY + .5 - this.crS * .03;
     this.aim.position.set(0, chestY, this.slS * .1);
-    this.aim.rotation.set(pitch * (1 - this.sprT * .15), 0, 0);
+    this.aim.rotation.set(pitch * (1 - this.sprT * .6), 0, 0);
     // ---- 무기 잡는 자세 ----
     let px = 0, py = 0, pz = 0, rx = 0, ry = 0, rz = 0, hideGun = false;
     if (slot < 2) {
       px = .1; py = -.02 + this.adsS * .18; pz = -.36 + this.adsS * .04;
-      py += .06 * this.sprT; pz += .02 * this.sprT;   // 뛸 때도 견착: 총을 어깨 높이로 올려 앞으로 겨눔
+      px = lerp(px, .0, this.sprT); py = lerp(py, -.06, this.sprT); pz = lerp(pz, -.24, this.sprT);
+      rx += .5 * this.sprT; ry += .62 * this.sprT; rz += .62 * this.sprT;   // 뛸 때: 총을 가슴 앞에 비스듬히 (총구 왼쪽 위)
       if (act === 'draw') { const d = 1 - ease(at); py -= .28 * d; rx -= 1.0 * d; }
       if (act === 'reload' || act === 'rtac') { const tl = bump(at, .02, .14, .86, .97); rz += .5 * tl; rx += .15 * tl; py += .04 * tl; px -= .04 * tl; }
       if (act === 'bolt') { const tl = bump(at, .06, .22, .76, .92); rz += .18 * tl; rx += .06 * tl; }
@@ -2203,12 +2238,12 @@ class Avatar {
     if (amp > .05) {
       const w = 1 - this.sprT, r = this.sprT * Math.min(amp, 1.2), dp = 1 - Math.abs(Math.sin(this.phase - .25)), s1 = Math.sin(this.phase);
       py += Math.sin(this.phase * 2) * .012 * amp * w; px += s1 * .008 * amp * w;
-      // 달릴 때: 걸음마다 총이 쿵 내려앉고 좌우로 흔들림 (총은 어깨에 붙인 채)
-      if (slot < 2) { py -= dp * .03 * r; px += s1 * .02 * r; pz += Math.cos(this.phase) * .012 * r; rz += s1 * .06 * r; ry += s1 * .035 * r; rx -= dp * .05 * r; }
+      // 달릴 때: 걸음마다 총이 쿵 내려앉고 몸 비틀림 따라 흔들림
+      if (slot < 2) { py -= dp * .05 * r; px += s1 * .035 * r; pz += Math.cos(this.phase) * .03 * r; rz += s1 * .14 * r; ry += s1 * .1 * r; rx -= dp * .1 * r; }
       else { py -= dp * .06 * r; px += s1 * .05 * r; pz += Math.cos(this.phase) * .1 * r; rx += Math.cos(this.phase) * .3 * r; }
     }
     this.gunHold.position.set(px, py, pz); this.gunHold.rotation.set(rx, ry, rz);
-    cur.g.visible = !this.hidden && !hideGun;
+    cur.g.visible = !this.hidden && !hideGun && !climb;   // 사다리 탈 땐 총은 등에 멘 걸로
     // 총 부품 움직임 (탄창 빼고 꽂기, 노리쇠, 장전손잡이)
     if (cur.mag) {
       let my = 0, mv = true;
@@ -2250,6 +2285,11 @@ class Avatar {
       else if (act === 'hold' && !e.under) this.body.localToWorld(tL.set(-.16, chestY + .15, -.5));
       else if (act === 'throw' && !e.under) this.body.localToWorld(tL.set(-.16, chestY + .15 - .3 * ease(at / .4), -.5 + .25 * ease(at / .4)));
       else tL.copy(guard);
+    }
+    if (climb) {   // 두 손으로 디딤대를 번갈아 잡음
+      const c = this.clPh || 0;
+      this.body.localToWorld(tR.set(.17, chestY + .3 + .2 * Math.sin(c + Math.PI / 2), -.33));
+      this.body.localToWorld(tL.set(-.17, chestY + .3 + .2 * Math.sin(c + Math.PI * 1.5), -.33));
     }
     const rv = _a8.set(cy, 0, -sy), bk = _a7.set(sy, 0, cy);
     _p1.copy(rv).multiplyScalar(.7).addScaledVector(bk, .35); _p1.y -= 1;
@@ -2326,7 +2366,7 @@ const P = {
   pos: new V3(), vel: new V3(), yaw: 0, pitch: 0, onGround: true, h: BODY_H, cr: 0, hp: 100, alive: true,
   slot: 0, prev: 1, ammo: [{ m: 30, r: 90 }, { m: 5, r: 15 }], nades: 2,
   st: 'idle', t: 0, dur: 0, fireCd: 0, lastShot: -9, punch: { x: 0, y: 0 }, pv: { x: 0, y: 0 }, heat: 0, fovKick: 0, sprintT: 0, sprinting: false, slide: 0, slideCd: 0, slideDir: new V3(), noSprint: 0, roll: 0, adsT: 0, kick: 0, kickR: 0,
-  eyeY: EYE_H, stride: 0, pinAt: 0, slashSide: 1, knifeHit: false, thrown: false, gait: 0, spr: 0, sprV: 0, mvS: 0, strS: 0, sway: { x: 0, y: 0 }, shake: 0, blindEnd: 0,
+  eyeY: EYE_H, stride: 0, pinAt: 0, slashSide: 1, knifeHit: false, thrown: false, gait: 0, spr: 0, sprV: 0, mvS: 0, strS: 0, onLadder: null, ladCd: 0, topHold: 0, sway: { x: 0, y: 0 }, shake: 0, blindEnd: 0,
   actN: 0, rKind: 'full', heatPeak: 0, under: false, av: null, magDropped: false,
 };
 Object.defineProperty(P, 'w', { get() { return P.slot; } });
@@ -2378,6 +2418,12 @@ let noiseEvent = -9;
 const arr = v => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
 const vmMat = new THREE.Matrix4();
 function vmToWorld() { camera.updateMatrixWorld(); return vmMat.copy(camera.matrixWorld); }
+// 내 총구가 화면에 보이는 자리에서 총알이 나가 보이게: 1인칭 총(시야각이 다름)의 총구를 화면 좌표로 바꾼 뒤 세상 카메라로 1m 앞에 놓음
+function fpMuzzleView(out) {
+  VM[P.slot].muzzle.getWorldPosition(out); vmCam.updateMatrixWorld(); out.project(vmCam);
+  camera.updateMatrixWorld(); out.z = .5; out.unproject(camera);
+  return out.sub(camera.position).normalize().multiplyScalar(1.1).add(camera.position);
+}
 const GK = {}; GUNS.flat().forEach(g => GK[g.k] = g);
 
 function fireGun() {
@@ -2401,32 +2447,85 @@ function fireGun() {
   noiseEvent = now; updHUD();
 }
 const PEN_MT = ['wood', 'glass', 'fabric', 'plastic', 'leaf', 'plaster'];
+/* ================= 총알: 실제로 날아가는 탄 =================
+   총마다 속도(vel)가 있고 중력으로 조금씩 떨어짐 → 멀면 날아가는 시간만큼 앞을, 떨어지는 만큼 위를 겨눠야 맞음.
+   맞았는지는 총알이 닿는 순간 판정. 내 총알만 피해를 주고(온라인은 'h'로 알림), 상대 총알은 보이기만 함 */
+const BGRAV = 14, bullets = [], _bv = new V3(), _bw = new V3();
+// 흰 맵·밝은 하늘에서도 보이게 더하기 빛이 아니라 진한 주황 불빛 색으로 (예광탄처럼)
+const bulMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .5, .08), transparent: true, opacity: 1, depthWrite: false, toneMapped: false });
+const bulGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .72, .3), transparent: true, opacity: .38, depthWrite: false, toneMapped: false });
+const bulGeo = new THREE.CylinderGeometry(.026, .026, 1, 6, 1, true); bulGeo.translate(0, .5, 0);
+const bulGlowGeo = new THREE.CylinderGeometry(.065, .065, 1, 6, 1, true); bulGlowGeo.translate(0, .5, 0);
+function spawnBullet(o, d, g, who, mz) {
+  const b = { p: o.clone(), v: d.clone().multiplyScalar(g.vel || 150), g, who, o: o.clone(), off: mz ? mz.clone().sub(o) : new V3(), start: (mz || o).clone(), dist: 0, t: 0, pen: g.pen || 0, whiz: false, done: false };
+  b.m = new THREE.Mesh(bulGeo, bulMat); b.m.add(new THREE.Mesh(bulGlowGeo, bulGlowMat)); b.m.visible = false;
+  b.m.layers.set(L_SHARP); b.m.children[0].layers.set(L_SHARP); scene.add(b.m);
+  bullets.push(b); return b;
+}
+// 저격총은 지나간 자리에 연기 줄이 남음
+function sniperTrail(a, b) {
+  const d = new V3().subVectors(b, a), L = d.length(); if (L < 1) return; d.divideScalar(L);
+  const tr = new THREE.Mesh(new THREE.CylinderGeometry(.03, .03, L, 6, 1, true), trailMat.clone());
+  tr.quaternion.setFromUnitVectors(YAX, d); tr.position.copy(a).addScaledVector(d, L / 2); scene.add(tr);
+  tracers.push({ trail: tr, life: 1.2 });
+}
+function endBullet(b, at) {
+  b.done = true; scene.remove(b.m);
+  if (b.g.slot === 1 && at) sniperTrail(b.start, at);
+}
+function updBullets(dt) {
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    let rem = dt;
+    while (rem > 1e-6 && !b.done) {
+      const h = Math.min(rem, 1 / 120); rem -= h;                     // 잘게 나눠서 (빠른 총알이 얇은 벽을 건너뛰지 않게)
+      const p0 = b.p, np = _bv.copy(p0).addScaledVector(b.v, h); np.y -= .5 * BGRAV * h * h; b.v.y -= BGRAV * h;
+      const d = _bw.subVectors(np, p0); const L = d.length(); if (L < 1e-6) continue; d.divideScalar(L);
+      let map = rayMap(p0, d, L);
+      // 대물저격총: 얇은 나무·유리·천은 뚫고 지나감 (속도가 조금 줄어듦)
+      if (map && b.pen > 0 && map.c && PEN_MT.includes(map.mt)) {
+        const ex = rayBoxExit(p0, d, map.c);
+        if (ex > 0 && ex - map.t < .8) {
+          const exP = p0.clone().addScaledVector(d, ex);
+          const tgt0 = b.who === 'me' ? opp : P, pre = tgt0 ? hitTarget(p0, d, tgt0, map.t) : null;
+          if (!pre) { impact(map.p, map.n, true, map.mt, d.clone()); impact(exP, d.clone(), true, map.mt, null, true); b.pen--; b.v.multiplyScalar(.85); b.p.copy(exP).addScaledVector(d, .02); b.dist += ex; continue; }
+        }
+      }
+      const mapT = map ? map.t : Infinity;
+      // 맞힐 대상: 내 총알 → 상대(봇), 봇 총알 → 나, 온라인 상대 총알 → 내 몸에서 멈추기만
+      const tgt = b.who === 'me' ? opp : P;
+      const hit = tgt ? hitTarget(p0, d, tgt, Math.min(L + .8, mapT)) : null;
+      if (hit && hit.t <= L) {
+        const end = p0.clone().addScaledVector(d, hit.t), g = b.g, dmg = g.dmg[hit.part] ?? 10;
+        if (b.who === 'me') { hitFx(end, d.clone(), hit.part, tgt); dealDamage(dmg, hit.part, g, end, d.clone()); }
+        else if (b.who === 'bot') { hitFx(end, d.clone(), hit.part, P); takeDamage(dmg, hit.part, g.name, b.o, d.clone()); }
+        endBullet(b, end); break;
+      }
+      // 내 귀 옆을 스치면 "딱" (봇·상대 총알)
+      if (b.who !== 'me' && !b.whiz && P.alive && b.dist > 1.5) {
+        const c = eyePos(new V3()), tt = clamp(c.clone().sub(p0).dot(d), 0, Math.min(L, mapT)), cl = p0.clone().addScaledVector(d, tt), dd = cl.distanceTo(c);
+        if (dd < 1.8) { b.whiz = true; SFX.whiz(cl); supA = Math.min(1, supA + (1.8 - dd) / 1.8 * .7 + .2); P.shake = Math.max(P.shake, .14); combatT = now; }
+      }
+      if (map) { impact(map.p, map.n, b.g.slot === 1, map.mt, d.clone()); endBullet(b, map.p); break; }
+      b.p.copy(np); b.dist += L;
+    }
+    b.t += dt;
+    if (!b.done && (b.t > 2.5 || b.p.y < -3 || b.dist > 250)) endBullet(b, null);
+    if (b.done) { bullets.splice(i, 1); continue; }
+    // 보이는 모습: 총구에서 나와서 12m쯤 가면서 실제 탄도로 합쳐짐 (내 총알도 화면을 가로질러 날아가는 게 보이게). 꼬리가 길게 늘어진 불빛
+    const head = _bv.copy(b.p).addScaledVector(b.off, Math.max(0, 1 - b.dist / 12));
+    const dir = _bw.copy(head).sub(b.vh || b.start); if (dir.lengthSq() < 1e-8) dir.copy(b.v); dir.normalize();   // 화면에 보이는 움직임 방향으로 꼬리
+    const len = Math.min(b.dist + .3, b.g.slot === 1 ? 4.5 : 2.6);
+    b.m.position.copy(head).addScaledVector(dir, -len); b.m.quaternion.setFromUnitVectors(YAX, dir); b.m.scale.y = len; b.m.visible = true;
+    (b.vh || (b.vh = new V3())).copy(head);
+  }
+}
+function clearBullets() { for (const b of bullets) scene.remove(b.m); bullets.length = 0; }
+// 쏘기: 눈에서 조준 방향으로 총알을 내보냄 (보이는 건 총구에서)
 function shootRay(o, d, g, who) {
-  const tgt = who === 'me' ? opp : P;
-  let map = rayMap(o, d, 300), mapT = map ? map.t : 300;
-  // 대물저격총: 얇은 나무·유리·천은 뚫고 지나감
-  const pens = [];
-  if (g.pen) for (let k = 0; k < 2 && map && map.c && PEN_MT.includes(map.mt); k++) {
-    const ex = rayBoxExit(o, d, map.c); if (ex < 0 || ex - map.t > .8) break;
-    pens.push({ p: map.p, n: map.n, mt: map.mt, ex: o.clone().addScaledVector(d, ex) });
-    const m2 = rayMap(o.clone().addScaledVector(d, ex + .02), d, 300 - ex);
-    map = m2 ? { ...m2, t: m2.t + ex + .02 } : null; mapT = map ? map.t : 300;
-  }
-  const hit = hitTarget(o, d, tgt, mapT);
-  const endT = hit ? hit.t : mapT, end = o.clone().addScaledVector(d, endT);
-  for (const q of pens) if (o.distanceTo(q.p) < endT) { impact(q.p, q.n, true, q.mt, d); impact(q.ex, d.clone(), true, q.mt, null, true); }
-  const mz = who === 'me' ? fpMuzzle(new V3()) : opp.av.muzzleWorld(new V3());
-  tracer(mz, end, g.slot === 1);
-  if (hit) {
-    const dmg = g.dmg[hit.part] ?? 10;
-    hitFx(end, d, hit.part, tgt);
-    if (who === 'me') { dealDamage(dmg, hit.part, g, end, d); net.send({ t: 'f', o: arr(mz), e: arr(end), k: g.k, hp: hit.part }); }
-    else takeDamage(dmg, hit.part, g.name, o, d);
-  } else {
-    if (map) impact(map.p, map.n, g.slot === 1, map.mt, d);
-    if (who === 'me') net.send({ t: 'f', o: arr(mz), e: arr(end), k: g.k, n: map ? arr(map.n) : null, m: map ? map.mt : null, pe: pens.length ? pens.map(q => [...arr(q.p), ...arr(q.n), q.mt]) : undefined });
-    else nearMiss(o, d, mapT);
-  }
+  const mz = who === 'me' ? fpMuzzleView(new V3()) : (who === 'bot' && bot ? bot.av.muzzleWorld(new V3()) : null);
+  spawnBullet(o, d, g, who, mz);
+  if (who === 'me') net.send({ t: 'f', o: arr(fpMuzzle(new V3())), s: arr(o), v: [+d.x.toFixed(4), +d.y.toFixed(4), +d.z.toFixed(4)], k: g.k });
   combatT = now;
 }
 // 총알이 귀 옆을 스치면: "딱" 소리 + 화면이 움찔 + 어두워짐 (제압)
@@ -2505,7 +2604,7 @@ function die(wname, hs) {
 const meE = { pos: P.pos, vel: P.vel, yaw: 0, pitch: 0, cr: 0, w: 0, v: 0, alive: true, onGround: true, sl: false, sp: false, ads: 0, act: '', actT: 0, actD: 0, actN: 0, under: false };
 function updMeAv(dt) {
   if (!P.av) return;
-  Object.assign(meE, { yaw: P.yaw, pitch: P.pitch, cr: P.cr, w: P.slot, v: LO[P.slot], alive: P.alive, onGround: P.onGround, sl: P.slide > 0, sp: P.sprinting, ads: P.adsT, act: actName(), actT: P.t, actD: P.dur, actN: P.actN, under: !!P.under });
+  Object.assign(meE, { yaw: P.yaw, pitch: P.pitch, cr: P.cr, w: P.slot, v: LO[P.slot], alive: P.alive, onGround: P.onGround, sl: P.slide > 0, sp: P.sprinting, lc: !!P.onLadder, ads: P.adsT, act: actName(), actT: P.t, actD: P.dur, actN: P.actN, under: !!P.under });
   P.av.update(dt, meE);
 }
 
@@ -2678,6 +2777,7 @@ class Bot {
     this.ads = lerp(this.ads, sees && this.reactT < .35 && this.reloadT <= 0 ? 1 : 0, 1 - Math.exp(-dt * 6));
     if (sees) {
       const tgt = new V3(P.pos.x, P.pos.y + (Math.random() < [.15, .3, .5][D] ? P.eyeY - .03 : .98 - P.cr * .32), P.pos.z);
+      { const tf = tgt.distanceTo(e) / (G.vel || 150), ld = [.2, .65, 1][D]; tgt.x += P.vel.x * tf * ld; tgt.z += P.vel.z * tf * ld; tgt.y += .5 * BGRAV * tf * tf * [.5, .9, 1][D]; }
       const to = tgt.sub(e); const dist = to.length();
       const dyaw = Math.atan2(-to.x, -to.z), dp = Math.asin(clamp(to.y / dist, -1, 1));
       this.aimErr.multiplyScalar(Math.exp(-dt * [1.2, 2, 3.2][D]));
@@ -2755,7 +2855,7 @@ class Remote {
     const was = this.alive; this.alive = !!m.a;
     if (was && !this.alive) { this.killDir = this.lastHitDir; this.killPart = this.lastHitPart; }
     if (!was && this.alive) this.lastHitDir = null;
-    this.onGround = m.g !== 0; this.sl = !!m.sl; this.sp = !!m.sp; this.ads = m.ad || 0; this.under = !!m.u;
+    this.onGround = m.g !== 0; this.sl = !!m.sl; this.sp = !!m.sp; this.ads = m.ad || 0; this.under = !!m.u; this.lc = !!m.lc;
     if (m.sn !== undefined && m.sn !== this.sn) { const a = ACTN[m.st | 0] || 'idle'; this.sn = m.sn; this.act = a === 'idle' ? '' : a; this.actT = 0; this.actD = m.sd || .5; this.actN++; }
   }
   update(dt) {
@@ -2791,13 +2891,13 @@ function spawnMe(side) {
   refreshVM();
   const s = SPAWN[side];
   P.pos.set(s.x, 0, s.z); P.vel.set(0, 0, 0); P.yaw = s.yaw; P.pitch = 0; P.hp = 100; P.alive = true; P.cr = 0; P.punch.x = P.punch.y = 0;
-  P.ammo = [{ m: W(0).mag, r: W(0).res }, { m: W(1).mag, r: W(1).res }]; P.nades = 2; P.eyeY = EYE_H; P.heat = 0; P.heatPeak = 0; P.pv.x = P.pv.y = 0; P.slide = 0; P.sprintT = 0; P.spr = 0; P.sprV = 0; P.mvS = 0; P.fovKick = 0; P.roll = 0; P.blindEnd = 0;
+  P.ammo = [{ m: W(0).mag, r: W(0).res }, { m: W(1).mag, r: W(1).res }]; P.nades = 2; P.eyeY = EYE_H; P.heat = 0; P.heatPeak = 0; P.pv.x = P.pv.y = 0; P.slide = 0; P.sprintT = 0; P.spr = 0; P.sprV = 0; P.mvS = 0; P.onLadder = null; P.ladCd = 0; P.fovKick = 0; P.roll = 0; P.blindEnd = 0;
   setSlot(0, true); hurtA = 0; supA = 0; camera.rotation.z = 0;
 }
 function handle(m) {
   switch (m.t) {
     case 'rs': {
-      loadMap(m.map ?? 0); clearWorldFx();
+      loadMap(m.map ?? 0); clearWorldFx(); clearBullets();
       roundNo = m.r; scores = m.sc; roundLive = true; frozen = true; freezeEnd = now + 3; roundEnd = now + 3 + m.dur;
       for (const n of nades) scene.remove(n.m); nades.length = 0;
       spawnMe(m.sides[myId]);
@@ -2822,11 +2922,8 @@ function handle(m) {
     case 'err': status(m.m); break;
     case 's': if (opp) opp.set(m); break;
     case 'f': if (opp) {
-      const g = GK[m.k] || GK.ar, o = new V3(...m.o), e = new V3(...m.e), d = e.clone().sub(o).normalize();
-      tracer(o, e, g.slot === 1); opp.av.fire(); flashL2.position.copy(o); flashL2.intensity = 30; SFX.gun(g.snd, o); noiseEvent = now; combatT = now;
-      if (m.pe) for (const q of m.pe) impact(new V3(q[0], q[1], q[2]), new V3(q[3], q[4], q[5]), true, q[6], d);
-      if (m.n) impact(e, new V3(...m.n), g.slot === 1, m.m || 'concrete', d);
-      if (!m.hp) nearMiss(o, d, o.distanceTo(e));
+      const g = GK[m.k] || GK.ar, o = new V3(...m.o), so = m.s ? new V3(...m.s) : o, d = m.v ? new V3(...m.v).normalize() : new V3(0, 0, -1);
+      spawnBullet(so, d, g, 'opp', opp.av.muzzleWorld(new V3())); opp.av.fire(); flashL2.position.copy(o); flashL2.intensity = 30; SFX.gun(g.snd, o); noiseEvent = now; combatT = now;
     } break;
     case 'h': takeDamage(m.d, m.p, m.w, new V3(...m.fx), m.dir ? new V3(...m.dir) : null); break;
     case 'k': if (opp) SFX.swish(.4 * spatial(opp.pos)[0]); break;
@@ -3107,10 +3204,10 @@ function poseVM(dt) {
     if (P.st === 'hold' || P.st === 'pull') { const h = P.st === 'hold' ? 1 : ease(t); _p.y += .06 * h; _p.z += .08 * h; _r.x += -.5 * h * (P.under ? -1 : 1); _p.x += .02 * h; }
     if (P.st === 'throw') { const a = ease(t / .3), r = ease((t - .45) / .55); _p.z += (.08 - .35 * a) * (1 - r); _p.y += (.06 + (P.under ? -.12 : .08) * a) * (1 - r); _r.x += (-.5 * (P.under ? -1 : 1) + (P.under ? -.6 : 1.4) * a) * (1 - r); }
   }
-  // 달리기 자세: 총을 어깨에 붙여(견착) 앞으로 겨눈 채 뜀 — 스프링이라 들어갈 때 살짝 넘쳤다가 자리 잡음
+  // 달리기 자세: 총을 가슴 앞에 비스듬히 세워 들기 (총구는 왼쪽 위) — 스프링이라 들어갈 때 살짝 넘쳤다가 자리 잡음
   P.sprV += ((ease(P.sprintT) - P.spr) * 170 - P.sprV * 15) * dt; P.spr += P.sprV * dt;
   const spT = P.spr;
-  if (i < 2) { _p.lerp(_ads, .35 * Math.max(spT, 0)); _p.y -= .01 * spT; }
+  if (i < 2) { _p.x -= .055 * spT; _p.y -= .005 * spT; _p.z += .04 * spT; _r.y += .58 * spT; _r.x += .33 * spT; _r.z += .72 * spT; }
   else { _p.y += .03 * spT; _p.z -= .01 * spT; _r.x += .12 * spT; }   // 칼 · 수류탄: 손을 조금 올려 들고 팔을 흔들며 뜀
   if (P.slide > 0) { _r.z -= .22; _p.x -= .03; _p.y += .01; }
   P.kick *= Math.exp(-dt * (g.bolt ? 7 : 16));
@@ -3132,10 +3229,10 @@ function poseVM(dt) {
   // 옆으로 뛸 때: 가는 쪽으로 몸과 총이 살짝 기울고 총은 반대쪽으로 조금 뒤처짐
   const vR = (P.vel.x * Math.cos(P.yaw) - P.vel.z * Math.sin(P.yaw)) / 7.6;
   P.strS = lerp(P.strS || 0, P.onGround && P.slide <= 0 ? clamp(vR, -1, 1) : 0, 1 - Math.exp(-dt * 8));
-  if (i < 2) {   // 견착한 총: 걸음마다 쿵 내려앉고 좌우로 흔들림 (어깨에 붙어 있어 크게 흔들리진 않음)
-    _p.x += s1 * .014 * rn; _p.y -= dip * .02 * rn; _p.z += Math.cos(gt) * .008 * rn;
-    _r.z += s1 * .035 * rn; _r.y += s1 * .02 * rn; _r.x -= dip * .03 * rn;
-    _r.z -= P.strS * .07 * sa; _p.x -= P.strS * .012 * sa;
+  if (i < 2) {   // 달릴 때: 걸음마다 총이 쿵 내려앉고, 몸이 비틀리는 쪽으로 흔들리고, 팔이 앞뒤로 움직임
+    _p.x += s1 * .026 * rn; _p.y -= dip * .036 * rn; _p.z += Math.cos(gt) * .016 * rn;
+    _r.z += s1 * .075 * rn; _r.y += s1 * .06 * rn; _r.x -= dip * .07 * rn;
+    _r.z -= P.strS * .06 * sa; _p.x -= P.strS * .01 * sa;
   } else {   // 오른팔이 두 걸음에 한 번 앞뒤로 크게 흔들림
     const pump = Math.sin(gt + .5);
     _p.y += pump * .045 * rn - dip * .02 * rn; _p.z -= pump * .075 * rn; _p.x += pump * .012 * rn;
@@ -3165,6 +3262,8 @@ function updatePlayer(dt) {
   const K = input.k;
   let fx = (K.KeyD ? 1 : 0) - (K.KeyA ? 1 : 0), fz = (K.KeyS ? 1 : 0) - (K.KeyW ? 1 : 0);
   if (frozen) fx = fz = 0;
+  // 사다리 꼭대기에 올라선 직후엔 키를 한 번 떼거나 0.7초가 지날 때까지 서 있음 (벽 반대편으로 바로 떨어지지 않게)
+  if (P.topHold > 0) { P.topHold -= dt; if (!fx && !fz) P.topHold = 0; else fx = fz = 0; }
   const L = Math.hypot(fx, fz) || 1; fx /= L; fz /= L;
   const sy = Math.sin(P.yaw), cy = Math.cos(P.yaw);
   const wx = fx * cy + fz * sy, wz = -fx * sy + fz * cy;
@@ -3172,7 +3271,7 @@ function updatePlayer(dt) {
   const crouch = K.KeyC || (ctrl && P.slide <= 0);
   P.noSprint -= dt; P.slideCd -= dt;
   P.sprinting = (K.ShiftLeft || K.ShiftRight) && (fz < -.2 || Math.abs(fx) > .5) && fz < .3 && !crouch && P.slide <= 0 && !input.lmb && !input.rmb && P.noSprint <= 0 && !frozen && !['pull', 'hold', 'throw', 'slash', 'stab'].includes(P.st);
-  P.sprintT = clamp(P.sprintT + (P.sprinting ? 1 : -1) * dt * 7, 0, 1);
+  P.sprintT = clamp(P.sprintT + (P.sprinting || P.onLadder ? 1 : -1) * dt * 7, 0, 1);   // 사다리 탈 땐 총을 내림(못 쏨)
   let speed, mx = wx, mz = wz;
   if (P.slide > 0) {
     P.slide -= dt; const k = 1 - P.slide / SLIDE;
@@ -3184,7 +3283,33 @@ function updatePlayer(dt) {
   if (P.slot === 1 && P.adsT > .5) speed *= .7;
   P.cr = lerp(P.cr, P.slide > 0 || crouch ? 1 : 0, 1 - Math.exp(-dt * (P.slide > 0 ? 20 : 12))); P.h = BODY_H - .45 * P.cr;
   P.jumped = false; P.landed = 0;
-  moveBody(P, mx, mz, speed, dt, K.Space && !frozen);
+  // 사다리: 벽 쪽으로 밀면(W) 오르고, 반대로(S) 내려감, Space로 뛰어내림. 꼭대기에 닿으면 벽 위로 올라섬
+  if (P.ladCd > 0) P.ladCd -= dt;
+  const lad = P.slide <= 0 && P.ladCd <= 0 ? ladderAt(P.pos) : null;
+  const push = lad ? -(mx * lad.nx + mz * lad.nz) * (fx || fz ? 1 : 0) : 0;
+  if (lad && !P.onLadder && (push > .35 || (!P.onGround && P.pos.y > 1.2 && P.vel.y <= .5))) P.onLadder = lad;
+  if (P.onLadder && !lad) P.onLadder = null;
+  let climbV = 0;
+  if (P.onLadder) {
+    const L = P.onLadder;
+    if (K.Space && !frozen) { P.onLadder = null; P.ladCd = .45; P.vel.set(L.nx * 3.6, 4.4, L.nz * 3.6); P.onGround = false; P.jumped = true; }
+    else {
+      climbV = frozen ? 0 : push * 3.1;
+      if (P.onGround && climbV <= 0) P.onLadder = null;          // 바닥에서 벽 반대로 → 그냥 걸어감
+      else {
+        P.vel.set(0, climbV, 0); P.onGround = false; P.slide = 0;
+        const k = Math.min(1, dt * 12);                             // 사다리 가운데, 벽에서 0.4m 앞으로 붙음
+        P.pos.x += (L.fx + L.nx * .4 - P.pos.x) * k; P.pos.z += (L.fz + L.nz * .4 - P.pos.z) * k;
+        P.pos.y = clamp(P.pos.y + climbV * dt, 0, L.top + .05);
+        if (P.pos.y <= 0) { P.pos.y = 0; if (climbV < 0) { P.onGround = true; P.onLadder = null; } }
+        else if (P.pos.y >= L.top - .02 && climbV > 0) {            // 꼭대기: 벽 위로 올라섬
+          P.pos.set(L.fx - L.nx * .5, L.top, L.fz - L.nz * .5); P.vel.set(0, 0, 0); P.onGround = true; P.onLadder = null; P.ladCd = .4; P.topHold = .7; SFX.step(null, .25);
+        }
+      }
+    }
+  }
+  if (!P.onLadder) moveBody(P, mx, mz, speed, dt, K.Space && !frozen);
+  else if (Math.abs(climbV) > .3) { const n0 = Math.floor(P.gait / Math.PI); P.gait += Math.abs(climbV) * dt / .55 * Math.PI; if (Math.floor(P.gait / Math.PI) !== n0) SFX.rung(); }
   if (P.jumped && P.slide > 0) { P.slide = 0; P.vel.x *= 1.08; P.vel.z *= 1.08; }
   if (P.landed) { SFX.land(); P.kick += .8; }
   if (P.jumped) SFX.step(null, .3);
@@ -3237,7 +3362,7 @@ function updateCamera(dt) {
   $('spr').style.opacity = P.slide > 0 ? 1 : 0;
   const scoped = P.slot === 1 && P.adsT > .92 && P.alive;
   $('scope').classList.toggle('on', scoped); vmRoot.visible = !scoped && P.alive;
-  const sp = spreadNow(), hideX = (P.slot === 0 && P.adsT > .4) || scoped || !P.alive || (P.slot > 1 && P.sprintT > .5);
+  const sp = spreadNow(), hideX = (P.slot === 0 && P.adsT > .4) || scoped || !P.alive || P.sprintT > .5;
   xh.style.display = hideX ? 'none' : 'block';
   const gap = P.slot < 2 ? 3 + sp * 7 + P.heat * .6 : 0, show = P.slot === 0;
   xl.forEach((l, k) => {
@@ -3293,7 +3418,7 @@ function frame() {
   requestAnimationFrame(frame);
   const tn = performance.now(); let dt = Math.min(.05, (tn - last) / 1000); last = tn; now += dt;
   const hold = window.__dpHold;   // 테스트용: 게임 진행을 멈추고 그리기만
-  if (hold) { hold(dt); updProps(dt); updChips(dt); updTracers(dt); updDnums(dt); for (const p of [sparks, fire, smoke, dust]) p.update(dt); }
+  if (hold) { hold(dt); updProps(dt); updChips(dt); updTracers(dt); flashL.intensity *= Math.exp(-dt * 40); flashL2.intensity *= Math.exp(-dt * 40); updDnums(dt); for (const p of [sparks, fire, smoke, dust]) p.update(dt); }
   else {
   if (playing) {
     if (frozen && now > freezeEnd && roundLive) { frozen = false; setMsg('시작!', '', .8); SFX.beep(990, .2); }
@@ -3302,7 +3427,7 @@ function frame() {
     if (mode === 'online' && opp) opp.update(dt);
     const left = roundLive ? Math.max(0, (frozen ? freezeEnd - now : roundEnd - now)) : 0;
     $('sTime').textContent = frozen && roundLive ? Math.ceil(left) + '' : `${(left / 60) | 0}:${String((left % 60) | 0).padStart(2, '0')}`;
-    if (mode === 'online') { sendAcc += dt; if (sendAcc > (net.kind === 'sse' ? 1 / 20 : 1 / 30)) { sendAcc = 0; net.send({ t: 's', p: arr(P.pos), y: +P.yaw.toFixed(3), pi: +P.pitch.toFixed(3), c: +P.cr.toFixed(2), w: P.slot, v: LO[P.slot], a: P.alive ? 1 : 0, hp: P.hp, g: P.onGround ? 1 : 0, sl: P.slide > 0 ? 1 : 0, sp: P.sprinting ? 1 : 0, ad: +P.adsT.toFixed(2), st: ACT[actName() || 'idle'] || 0, sn: P.actN % 1000, sd: +(P.dur || 0).toFixed(2), u: P.under ? 1 : 0 }); } }
+    if (mode === 'online') { sendAcc += dt; if (sendAcc > (net.kind === 'sse' ? 1 / 20 : 1 / 30)) { sendAcc = 0; net.send({ t: 's', p: arr(P.pos), y: +P.yaw.toFixed(3), pi: +P.pitch.toFixed(3), c: +P.cr.toFixed(2), w: P.slot, v: LO[P.slot], a: P.alive ? 1 : 0, hp: P.hp, g: P.onGround ? 1 : 0, sl: P.slide > 0 ? 1 : 0, sp: P.sprinting ? 1 : 0, ad: +P.adsT.toFixed(2), st: ACT[actName() || 'idle'] || 0, sn: P.actN % 1000, sd: +(P.dur || 0).toFixed(2), u: P.under ? 1 : 0, lc: P.onLadder ? 1 : 0 }); } }
     if (now > msgT) $('msg').style.opacity = 0;
   } else {
     menuT += dt * .05;
@@ -3310,7 +3435,7 @@ function frame() {
     vmRoot.visible = false;
   }
   if (playing) updMeAv(dt);
-  updNades(dt); updTracers(dt); updSmokes(dt); updProps(dt); updChips(dt); updDnums(dt); updTension(dt);
+  updNades(dt); updBullets(dt); updTracers(dt); updSmokes(dt); updProps(dt); updChips(dt); updDnums(dt); updTension(dt);
   // 총을 오래 쏘면 총구에서 연기가 피어오름
   if (playing && P.alive && P.slot < 2 && P.heatPeak >= 7 && now - P.lastShot > .12 && now - P.lastShot < 1.8 && vmRoot.visible) { if (Math.random() < dt * 22) smoke.add(fpMuzzle(new V3()), new V3(rnd(-.05, .05), rnd(.2, .35), rnd(-.05, .05)), rnd(.05, .09), rnd(.9, 1.4), .82, .82, .82, .16 * (1 - (now - P.lastShot) / 1.8), { grow: .22, drag: .8 }); }
   else if (now - P.lastShot > 2) P.heatPeak = 0;
@@ -3431,6 +3556,6 @@ refreshVM();
 resize();
 frame();
 window.__dpReady = true;
-if (/debug/.test(location.search)) window.__dp = { P, LO, NEXT, MAPS, GUNS, LOOK, Avatar, scene, vmRoot, VM, loadMap, refreshVM, setSlot, setState, startReload, fireGun, shootRay, hitTarget, impact, worldShell, dmgNum, updHUD, takeDamage, camera, colliders, get bot() { return bot; }, get opp() { return opp; }, get net() { return net; }, get frozen() { return frozen; }, get now() { return now; }, setRound(e) { roundEnd = now + e; }, get PROPS() { return PROPS; }, get walk() { return walk; }, get grid() { return { GW, GH, GX0, GZ0, GS }; }, get SPAWN() { return SPAWN; }, get MAPB() { return MAPB; }, losClear, findPath, pickMap, poseVM, updateCamera };
+if (/debug/.test(location.search)) window.__dp = { P, LO, NEXT, MAPS, GUNS, LOOK, Avatar, scene, vmRoot, VM, loadMap, refreshVM, setSlot, setState, startReload, fireGun, shootRay, hitTarget, impact, worldShell, dmgNum, updHUD, takeDamage, camera, colliders, get bot() { return bot; }, get opp() { return opp; }, get net() { return net; }, get frozen() { return frozen; }, get now() { return now; }, setRound(e) { roundEnd = now + e; }, get PROPS() { return PROPS; }, get walk() { return walk; }, get grid() { return { GW, GH, GX0, GZ0, GS }; }, get SPAWN() { return SPAWN; }, get MAPB() { return MAPB; }, losClear, findPath, pickMap, poseVM, updateCamera, bullets, spawnBullet, updBullets, BGRAV, get LADDERS() { return LADDERS; }, ladderAt };
 </script>
 </body></html>
