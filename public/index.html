@@ -187,7 +187,7 @@ details summary{cursor:pointer;color:var(--ink);font-size:14px;padding:4px 0}
   <div class="card">
     <div class="ttl">
       <h1>DUEL<br><em>POINT</em></h1>
-      <p>도트 감성 전장에서 벌이는 1대1 질주 총격전. 엄폐물이 빽빽한 좁은 맵 3개(도시·정글·저택, 20×14m)와 연습용 하얀 방, 슬롯마다 3종의 무기. 머리 50 · 몸통 25 · 팔다리 10 피해. 달리고, 미끄러지고, 튕겨 오르는 반동을 다스리세요. 먼저 5라운드를 따내면 승리합니다.</p>
+      <p>도트 감성 전장에서 벌이는 1대1 질주 총격전. 엄폐물이 빽빽한 좁은 맵 3개(도시·정글·저택, 20×14m)와 연습용 하얀 미로, 슬롯마다 3종의 무기. 머리 50 · 몸통 25 · 팔다리 10 피해. 달리고, 미끄러지고, 튕겨 오르는 반동을 다스리세요. 먼저 5라운드를 따내면 승리합니다.</p>
       <div class="keys">
         <kbd>WASD</kbd><span>이동 · <b>Shift</b> 달리기 · <b>Space</b> 점프 · <b>C</b> 앉기</span>
         <kbd>Ctrl</kbd><span>달리다가 누르면 슬라이딩 (멈춰 있을 땐 앉기) · 슬라이딩 중 점프하면 속도 유지</span>
@@ -735,9 +735,9 @@ function shelf(x0, z0, x1, z1, h = 2.1) {
   boxMesh(x0, 0, z0, x1, h, z1, ax ? [M.wood, M.wood, M.wood, M.wood, M_books, M_books] : [M_books, M_books, M.wood, M.wood, M.wood, M.wood], true, 1);
 }
 
-/* ================= 맵 4종 (20×14m) — 0번은 텅 빈 하얀 방(랜덤에서 빠짐) ================= */
+/* ================= 맵 4종 (20×14m) — 0번은 하얀 미로(랜덤에서 빠짐) ================= */
 const MAPS = [
-  { name: '하얀 방', rand: false, fog: [0xe6eaee, .008], sky: [[.42, .6, .86], [.86, .9, .94], [1, .95, .86]], sun: [26, 48, 18, 0xffffff, 1.7], hemi: [0xf2f5ff, 0xd8d6d0, 1.0], build: buildWhite },
+  { name: '하얀 미로', rand: false, fog: [0xe6eaee, .008], sky: [[.42, .6, .86], [.86, .9, .94], [1, .95, .86]], sun: [14, 50, 9, 0xffffff, 1.8], hemi: [0xf2f5ff, 0xdcdad4, 1.05], build: buildWhite },
   { name: '도시 골목', fog: [0xb89a86, .018], sky: [[.16, .18, .38], [.98, .62, .4], [1, .6, .35]], sun: [40, 14, 22, 0xffb27a, 2.0], hemi: [0x9aa8d8, 0x5a4638, .95], build: buildCity },
   { name: '정글 유적', fog: [0x7f9a70, .035], sky: [[.36, .55, .5], [.72, .82, .68], [1, .95, .75]], sun: [18, 50, -14, 0xf4ffd6, 1.9], hemi: [0xcfe8c0, 0x3a4a22, 1.1], build: buildJungle },
   { name: '저택 안', fog: [0x4a3f36, .01], sky: [[.1, .1, .14], [.25, .22, .2], [.9, .8, .6]], sun: [22, 40, 14, 0xffe6c4, 1.1], hemi: [0xfff0dc, 0x8a7060, 1.35], build: buildHouse },
@@ -788,10 +788,50 @@ function half(s) {
   };
 }
 
-// 하얀 방: 지형지물 없이 흰 타일 바닥과 흰 타일 벽만
+// 하얀 미로: 흰 타일 바닥 + 흰 타일 벽으로 된 미로
+// 2m 칸 10×7 (글자 한 칸 = 1m). '-' '|' 는 벽, '+' 는 모서리. 180° 돌려도 같은 모양이라 양쪽 스폰이 공평함
+const MAZE = [
+  '+-+-+-+-+-+-+-+-+-+-+',
+  '|   |       |       |',
+  '+ + + +-+ + + +-+ + +',
+  '| |   |   |   |   | |',
+  '+ +-+-+ +-+-+-+ + + +',
+  '|   |     |     |   |',
+  '+-+ + + + + + +-+-+-+',
+  '|     | |   | |     |',
+  '+-+-+-+ + + + + + +-+',
+  '|   |     |     |   |',
+  '+ + + +-+-+-+ +-+-+ +',
+  '| |   |   |   |   | |',
+  '+ + +-+ + + +-+ + + +',
+  '|       |       |   |',
+  '+-+-+-+-+-+-+-+-+-+-+',
+];
 function buildWhite() {
   ground(M.wtile, [30, 27]);              // 60×54m 바닥 → 1m 타일 (줄눈이 정수 좌표에 맞음)
-  perimeter(M.wtileW, 3, 2);              // 높이 3m 흰 타일 벽
+  perimeter(M.wtileW, 3, 2);              // 바깥 벽 (높이 3m)
+  const X0 = -MAPB.x, Z0 = -MAPB.z, T = .1, WH = 3, R = MAZE.length - 1, C = MAZE[0].length - 1;
+  const ch = (i, j) => (i >= 0 && i <= C && j >= 0 && j <= R) ? MAZE[j][i] : ' ';
+  const isH = (i, j) => ch(i, j) === '-', isV = (i, j) => ch(i, j) === '|';
+  const wall = (x0, z0, x1, z1) => boxMesh(x0, 0, z0, x1, WH, z1, M.wtileW, true, 2);
+  // 가로벽: 이어진 것은 한 덩어리. 끝에서 세로벽이 위아래로 지나가면 그 벽 면에서 멈추고, 아니면 모서리까지 덮음
+  for (let j = 2; j < R; j += 2) for (let i = 1; i < C; i += 2) {
+    if (!isH(i, j) || isH(i - 2, j)) continue;
+    let k = i; while (k + 2 < C && isH(k + 2, j)) k += 2;
+    const a = i - 1, b = k + 1, thru = (c) => isV(c, j - 1) && isV(c, j + 1);
+    const x0 = a === 0 ? X0 : X0 + a + (thru(a) ? T : -T), x1 = b === C ? X0 + C : X0 + b + (thru(b) ? -T : T);
+    wall(x0, Z0 + j - T, x1, Z0 + j + T); i = k;
+  }
+  // 세로벽: 가로벽이 모서리를 덮는 곳에서는 끊고 그 면에서 멈춤 (면이 겹쳐 깜빡이지 않게)
+  for (let i = 2; i < C; i += 2) {
+    const covered = (r) => { const l = isH(i - 1, r), rt = isH(i + 1, r); return (l && rt) || ((l || rt) && !(isV(i, r - 1) && isV(i, r + 1))); };
+    const endZ = (r, dir) => (r === 0 || r === R) ? Z0 + r : (isH(i - 1, r) || isH(i + 1, r)) ? Z0 + r + dir * T : Z0 + r - dir * T;
+    for (let j = 1; j < R; j += 2) {
+      if (!isV(i, j)) continue;
+      let k = j; while (k + 2 < R && isV(i, k + 2) && !covered(k + 1)) k += 2;
+      wall(X0 + i - T, endZ(j - 1, 1), X0 + i + T, endZ(k + 1, -1)); j = k;
+    }
+  }
 }
 // (예전 항구 야드 — 지금은 쓰지 않음)
 function buildPort() {
