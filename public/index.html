@@ -1459,6 +1459,8 @@ const SFX = {
     const t = AC.currentTime, o = out(a * v * (occ ? .8 : 1), pan, 0, occ ? 650 : 0);
     nz(o, t, .09, 'lowpass', rnd(350, 600), 1, .9, .08); nz(o, t, .05, 'bandpass', rnd(1800, 2600), 2, .25, .04);
   },
+  // 달릴 때 걸음마다 총·장비가 덜그럭
+  gear(a = .1) { if (!AC) return; const t = AC.currentTime, o = out(a); nz(o, t, .05, 'bandpass', rnd(2400, 3400), 4, .7, .045); tone(o, t + rnd(0, .02), 'triangle', rnd(1700, 2300), 0, .22, .05); tone(o, t + rnd(.025, .05), 'sine', rnd(3200, 4300), 0, .1, .04); nz(o, t + .01, .07, 'bandpass', 900, .8, .25, .06); },
   land() { if (!AC) return; const t = AC.currentTime, o = out(.5); nz(o, t, .18, 'lowpass', 300, 1, 1, .16); },
   hit() { if (!AC) return; const t = AC.currentTime, o = out(.45); tone(o, t, 'square', 2600, 2000, .18, .04); },
   limb() { if (!AC) return; const t = AC.currentTime, o = out(.35); tone(o, t, 'square', 1700, 1400, .14, .035); },
@@ -2145,10 +2147,10 @@ class Avatar {
     this.legYaw += ((hs > .6 ? clamp(-ang, -1.2, 1.2) : 0) - this.legYaw) * (1 - Math.exp(-dt * 9));
     this.legRoot.rotation.y = this.legYaw;
     const amp = clamp(hs / 5.2, 0, 1.3) * (1 - this.slS);
-    if (this.slS < .5) this.phase += dt * hs * (1.8 + this.sprT * .3);
+    if (this.slS < .5) this.phase += dt * hs * (1.8 - this.sprT * .45);   // 달릴 땐 보폭을 길게, 박자는 조금 느리게
     this.airT = lerp(this.airT, !ground && !slide ? 1 : 0, 1 - Math.exp(-dt * 12));
     if (ground && !this.wasG) this.landT = 1; this.wasG = ground; this.landT = Math.max(0, this.landT - dt * 4.5);
-    const swing = (.6 + this.sprT * .3) * amp, kneeK = (1.0 + this.sprT * .5) * amp;
+    const swing = (.6 + this.sprT * .4) * amp, kneeK = (1.0 + this.sprT * .7) * amp;
     this.legs.forEach((Lg, i) => {
       const ph = this.phase + i * Math.PI, s = Math.sin(ph) * dirS, lift = Math.max(0, Math.cos(ph));
       let th = s * swing * (1 - this.crS * .5), kn = -(lift * kneeK + .06 * amp) * (1 - this.crS * .3);
@@ -2165,9 +2167,11 @@ class Avatar {
     this.blade = lerp(this.blade, slot < 2 ? -.55 * (1 - this.sprT * .6) : slot === 2 ? -.25 : -.15, kf);
     const lean = -(.06 + this.sprT * .22) * clamp(vf / 5.2, -1, 1.4) - this.crS * .16 + this.slS * .45;
     const tP = lean + pitch * .3 + this.flinch * .35;
-    this.torso.rotation.set(tP, this.blade, -clamp(vr / 5.2, -1, 1) * .07 * (1 - this.slS) - this.flSide * Math.abs(this.flinch) * .25);
+    // 뛸 때 어깨가 다리와 반대로 비틀리고, 머리는 앞을 보도록 되돌림
+    const twist = Math.sin(this.phase) * (.05 + this.sprT * .13) * Math.min(amp, 1.2) * (1 - this.slS) * (1 - this.crS * .6);
+    this.torso.rotation.set(tP, this.blade + twist, -clamp(vr / 5.2, -1, 1) * .07 * (1 - this.slS) - this.flSide * Math.abs(this.flinch) * .25 + Math.sin(this.phase) * .04 * this.sprT * amp);
     this.chest.scale.y = 1 + (Math.sin(now * 2.2 + this.seed) * .5 + .5) * .015 * (1 - Math.min(1, amp));
-    this.head.rotation.set(clamp(pitch - tP + this.flinchH * .7, -.85, .85) * .9, -this.blade, -.13 * this.adsS);
+    this.head.rotation.set(clamp(pitch - tP + this.flinchH * .7, -.85, .85) * .9, -this.blade - twist, -.13 * this.adsS);
     const chestY = hipY + .5 - this.crS * .03;
     this.aim.position.set(0, chestY, this.slS * .1);
     this.aim.rotation.set(pitch * (1 - this.sprT * .6), 0, 0);
@@ -2175,8 +2179,8 @@ class Avatar {
     let px = 0, py = 0, pz = 0, rx = 0, ry = 0, rz = 0, hideGun = false;
     if (slot < 2) {
       px = .1; py = -.02 + this.adsS * .18; pz = -.36 + this.adsS * .04;
-      px = lerp(px, .03, this.sprT); py = lerp(py, -.2, this.sprT); pz = lerp(pz, -.28, this.sprT);
-      rx -= .6 * this.sprT; ry += .6 * this.sprT; rz += .4 * this.sprT;
+      px = lerp(px, .0, this.sprT); py = lerp(py, -.06, this.sprT); pz = lerp(pz, -.24, this.sprT);
+      rx += .5 * this.sprT; ry += .62 * this.sprT; rz += .62 * this.sprT;
       if (act === 'draw') { const d = 1 - ease(at); py -= .28 * d; rx -= 1.0 * d; }
       if (act === 'reload' || act === 'rtac') { const tl = bump(at, .02, .14, .86, .97); rz += .5 * tl; rx += .15 * tl; py += .04 * tl; px -= .04 * tl; }
       if (act === 'bolt') { const tl = bump(at, .06, .22, .76, .92); rz += .18 * tl; rx += .06 * tl; }
@@ -2197,7 +2201,13 @@ class Avatar {
       if (act === 'draw') py -= .25 * (1 - ease(at));
     }
     py += Math.sin(now * 1.7 + this.seed) * .006 * (1 - Math.min(1, amp));
-    if (amp > .05 && this.sprT < .5) { py += Math.sin(this.phase * 2) * .012 * amp; px += Math.sin(this.phase) * .008 * amp; }
+    if (amp > .05) {
+      const w = 1 - this.sprT, r = this.sprT * Math.min(amp, 1.2), dp = 1 - Math.abs(Math.sin(this.phase - .25)), s1 = Math.sin(this.phase);
+      py += Math.sin(this.phase * 2) * .012 * amp * w; px += s1 * .008 * amp * w;
+      // 달릴 때: 걸음마다 총이 쿵 내려앉고 몸 비틀림 따라 흔들림
+      if (slot < 2) { py -= dp * .05 * r; px += s1 * .035 * r; pz += Math.cos(this.phase) * .03 * r; rz += s1 * .14 * r; ry += s1 * .1 * r; rx -= dp * .1 * r; }
+      else { py -= dp * .06 * r; px += s1 * .05 * r; pz += Math.cos(this.phase) * .1 * r; rx += Math.cos(this.phase) * .3 * r; }
+    }
     this.gunHold.position.set(px, py, pz); this.gunHold.rotation.set(rx, ry, rz);
     cur.g.visible = !this.hidden && !hideGun;
     // 총 부품 움직임 (탄창 빼고 꽂기, 노리쇠, 장전손잡이)
@@ -2317,7 +2327,7 @@ const P = {
   pos: new V3(), vel: new V3(), yaw: 0, pitch: 0, onGround: true, h: BODY_H, cr: 0, hp: 100, alive: true,
   slot: 0, prev: 1, ammo: [{ m: 30, r: 90 }, { m: 5, r: 15 }], nades: 2,
   st: 'idle', t: 0, dur: 0, fireCd: 0, lastShot: -9, punch: { x: 0, y: 0 }, pv: { x: 0, y: 0 }, heat: 0, fovKick: 0, sprintT: 0, sprinting: false, slide: 0, slideCd: 0, slideDir: new V3(), noSprint: 0, roll: 0, adsT: 0, kick: 0, kickR: 0,
-  eyeY: EYE_H, stride: 0, pinAt: 0, slashSide: 1, knifeHit: false, thrown: false, bob: 0, sway: { x: 0, y: 0 }, shake: 0, blindEnd: 0,
+  eyeY: EYE_H, stride: 0, pinAt: 0, slashSide: 1, knifeHit: false, thrown: false, gait: 0, spr: 0, sprV: 0, mvS: 0, sway: { x: 0, y: 0 }, shake: 0, blindEnd: 0,
   actN: 0, rKind: 'full', heatPeak: 0, under: false, av: null, magDropped: false,
 };
 Object.defineProperty(P, 'w', { get() { return P.slot; } });
@@ -2782,7 +2792,7 @@ function spawnMe(side) {
   refreshVM();
   const s = SPAWN[side];
   P.pos.set(s.x, 0, s.z); P.vel.set(0, 0, 0); P.yaw = s.yaw; P.pitch = 0; P.hp = 100; P.alive = true; P.cr = 0; P.punch.x = P.punch.y = 0;
-  P.ammo = [{ m: W(0).mag, r: W(0).res }, { m: W(1).mag, r: W(1).res }]; P.nades = 2; P.eyeY = EYE_H; P.heat = 0; P.heatPeak = 0; P.pv.x = P.pv.y = 0; P.slide = 0; P.sprintT = 0; P.fovKick = 0; P.roll = 0; P.blindEnd = 0;
+  P.ammo = [{ m: W(0).mag, r: W(0).res }, { m: W(1).mag, r: W(1).res }]; P.nades = 2; P.eyeY = EYE_H; P.heat = 0; P.heatPeak = 0; P.pv.x = P.pv.y = 0; P.slide = 0; P.sprintT = 0; P.spr = 0; P.sprV = 0; P.mvS = 0; P.fovKick = 0; P.roll = 0; P.blindEnd = 0;
   setSlot(0, true); hurtA = 0; supA = 0; camera.rotation.z = 0;
 }
 function handle(m) {
@@ -3098,8 +3108,11 @@ function poseVM(dt) {
     if (P.st === 'hold' || P.st === 'pull') { const h = P.st === 'hold' ? 1 : ease(t); _p.y += .06 * h; _p.z += .08 * h; _r.x += -.5 * h * (P.under ? -1 : 1); _p.x += .02 * h; }
     if (P.st === 'throw') { const a = ease(t / .3), r = ease((t - .45) / .55); _p.z += (.08 - .35 * a) * (1 - r); _p.y += (.06 + (P.under ? -.12 : .08) * a) * (1 - r); _r.x += (-.5 * (P.under ? -1 : 1) + (P.under ? -.6 : 1.4) * a) * (1 - r); }
   }
-  const spT = ease(P.sprintT);
-  _p.x -= .05 * spT; _p.y -= .07 * spT; _p.z += .03 * spT; _r.y += .85 * spT; _r.x -= .3 * spT; _r.z += .35 * spT;
+  // 달리기 자세: 총을 가슴 앞에 비스듬히 세워 들기 (총구는 왼쪽 위) — 스프링이라 들어갈 때 살짝 넘쳤다가 자리 잡음
+  P.sprV += ((ease(P.sprintT) - P.spr) * 170 - P.sprV * 15) * dt; P.spr += P.sprV * dt;
+  const spT = P.spr;
+  if (i < 2) { _p.x -= .055 * spT; _p.y -= .005 * spT; _p.z += .04 * spT; _r.y += .58 * spT; _r.x += .33 * spT; _r.z += .72 * spT; }
+  else { _p.y += .03 * spT; _p.z -= .01 * spT; _r.x += .12 * spT; }   // 칼 · 수류탄: 손을 조금 올려 들고 팔을 흔들며 뜀
   if (P.slide > 0) { _r.z -= .22; _p.x -= .03; _p.y += .01; }
   P.kick *= Math.exp(-dt * (g.bolt ? 7 : 16));
   _p.z += P.kick * (i === 1 ? .045 : .022) * (1 - P.adsT * .5);
@@ -3109,10 +3122,23 @@ function poseVM(dt) {
   P.sway.y = lerp(P.sway.y, clamp(input.swY * .0009, -.05, .05), 1 - Math.exp(-dt * 8));
   const sa = 1 - ads * .85;
   _p.x += P.sway.x * sa; _p.y += P.sway.y * sa; _r.y += P.sway.x * 2 * sa; _r.x += P.sway.y * 1.5 * sa;
-  const hs = Math.hypot(P.vel.x, P.vel.z), amp = (P.onGround && P.slide <= 0 ? Math.min(hs / 6, 1) : .2) * (1 + spT * .9);
-  P.bob += dt * hs * (P.slide > 0 ? 0 : 1.7);
-  _p.x += Math.sin(P.bob) * .012 * amp * sa; _p.y += -Math.abs(Math.cos(P.bob)) * .014 * amp * sa + Math.sin(now * 1.6) * .002 * sa;
-  _r.z += Math.sin(P.bob) * .02 * amp * sa;
+  // 걸음 박자(P.gait: 반 바퀴 = 한 걸음, 발소리와 같은 박자)에 맞춰 총이 흔들림
+  const hs = Math.hypot(P.vel.x, P.vel.z);
+  P.mvS = lerp(P.mvS, P.onGround && P.slide <= 0 ? Math.min(hs / 5.2, 1.25) : 0, 1 - Math.exp(-dt * 10));
+  const gt = P.gait, s1 = Math.sin(gt), dip = 1 - Math.abs(Math.sin(gt - .25));   // 발이 닿은 직후 가장 낮음 (총은 몸보다 살짝 늦게)
+  const wk = P.mvS * (1 - Math.min(spT, 1)) * sa, rn = P.mvS * Math.max(spT, 0);
+  // 걸을 때: 작게 8자로
+  _p.x += s1 * .011 * wk; _p.y -= dip * .012 * wk; _r.z += s1 * .02 * wk; _r.x -= dip * .012 * wk;
+  // 달릴 때: 걸음마다 총이 쿵 내려앉고, 몸이 비틀리는 쪽으로 크게 흔들리고, 팔이 앞뒤로 움직임
+  if (i < 2) {
+    _p.x += s1 * .026 * rn; _p.y -= dip * .036 * rn; _p.z += Math.cos(gt) * .016 * rn;
+    _r.z += s1 * .075 * rn; _r.y += s1 * .06 * rn; _r.x -= dip * .07 * rn;
+  } else {   // 오른팔이 두 걸음에 한 번 앞뒤로 크게 흔들림
+    const pump = Math.sin(gt + .5);
+    _p.y += pump * .045 * rn - dip * .02 * rn; _p.z -= pump * .075 * rn; _p.x += pump * .012 * rn;
+    _r.x += pump * .38 * rn; _r.z += s1 * .05 * rn;
+  }
+  _p.y += Math.sin(now * 1.6) * .002 * sa;
   if (!P.onGround) _p.y += clamp(P.vel.y * .004, -.03, .03);
   _p.y -= P.cr * .01;
   vmRoot.position.copy(_p); vmRoot.rotation.copy(_r);
@@ -3160,7 +3186,12 @@ function updatePlayer(dt) {
   if (P.landed) { SFX.land(); P.kick += .8; }
   if (P.jumped) SFX.step(null, .3);
   const hs = Math.hypot(P.vel.x, P.vel.z);
-  if (P.onGround && hs > 1 && P.slide <= 0) { P.stride += hs * dt; if (P.stride > (P.sprinting ? 2.7 : 2.2)) { P.stride = 0; if (!crouch) { SFX.step(null, P.sprinting ? .36 : .2); noiseEvent = now; } } }
+  // 걸음 박자: 반 바퀴(π)마다 한 걸음 → 발소리 · 화면 흔들림 · 총 흔들림이 같은 박자
+  if (P.onGround && hs > 1 && P.slide <= 0) {
+    const n0 = Math.floor(P.gait / Math.PI);
+    P.gait += hs * dt / lerp(2.2, 2.7, ease(P.sprintT)) * Math.PI;
+    if (Math.floor(P.gait / Math.PI) !== n0 && !crouch) { SFX.step(null, P.sprinting ? .36 : .2); if (P.sprintT > .5) SFX.gear(); noiseEvent = now; }
+  }
   P.eyeY = lerp(P.eyeY, EYE_H - EYE_CR * P.cr, 1 - Math.exp(-dt * 18));
   const wantAds = input.rmb && P.slot < 2 && P.st !== 'reload' && P.st !== 'draw' && !(P.st === 'bolt' && P.t < .9 * P.dur && P.t > .1 * P.dur);
   P.adsT = clamp(P.adsT + (wantAds ? 1 : -1) * dt / (w.adsT || .2), 0, 1);
@@ -3184,6 +3215,11 @@ function updatePlayer(dt) {
 }
 function updateCamera(dt) {
   camera.position.set(P.pos.x, P.pos.y + P.eyeY, P.pos.z);
+  // 머리 흔들림: 발이 닿을 때 살짝 내려앉고, 걸음마다 좌우로 조금 옮겨감 (조준 중엔 거의 없음)
+  const hbK = (P.mvS || 0) * (1 - P.adsT * .85) * (P.alive ? 1 : 0), hsp = Math.max(P.spr, 0);
+  const hDip = 1 - Math.abs(Math.sin(P.gait)), hSide = Math.sin(P.gait) * hbK * (.004 + .009 * hsp);
+  camera.position.y -= hDip * hbK * (.006 + .017 * hsp);
+  camera.position.x += Math.cos(P.yaw) * hSide; camera.position.z -= Math.sin(P.yaw) * hSide;
   const w = W(P.slot);
   let sx = 0, sy = 0;
   if (P.slot === 1 && P.adsT > .9 && P.alive) { const steady = (input.k.ShiftLeft || input.k.ShiftRight) ? .25 : 1; sx = Math.sin(now * .9) * .12 * DEG * steady; sy = Math.sin(now * 1.7) * .08 * DEG * steady; }
@@ -3191,7 +3227,7 @@ function updateCamera(dt) {
   camera.rotation.y = P.yaw + P.punch.x * DEG + sx + rnd(-sh, sh);
   camera.rotation.x = P.pitch + P.punch.y * DEG + sy + rnd(-sh, sh);
   P.roll = lerp(P.roll, P.slide > 0 ? -.07 : 0, 1 - Math.exp(-dt * 9));
-  if (P.alive) camera.rotation.z = P.roll + Math.sin(P.bob) * .002 * Math.min(Math.hypot(P.vel.x, P.vel.z) / 6, 1);
+  if (P.alive) camera.rotation.z = P.roll + Math.sin(P.gait) * hbK * (.003 + .008 * hsp);
   const base = 78 + ease(P.sprintT) * 6 + (P.slide > 0 ? 7 : 0);
   const tf = (P.slot < 2 ? lerp(base, w.fov, ease(P.slot === 1 ? clamp((P.adsT - .6) / .4, 0, 1) : P.adsT)) : base) + P.fovKick * (P.slot === 1 && P.adsT > .9 ? .3 : 1);
   camera.fov = lerp(camera.fov, tf, 1 - Math.exp(-dt * 22)); camera.updateProjectionMatrix(); setPtScale();
@@ -3392,6 +3428,6 @@ refreshVM();
 resize();
 frame();
 window.__dpReady = true;
-if (/debug/.test(location.search)) window.__dp = { P, LO, NEXT, MAPS, GUNS, LOOK, Avatar, scene, vmRoot, VM, loadMap, refreshVM, setSlot, setState, startReload, fireGun, shootRay, hitTarget, impact, worldShell, dmgNum, updHUD, takeDamage, camera, colliders, get bot() { return bot; }, get opp() { return opp; }, get net() { return net; }, get frozen() { return frozen; }, get now() { return now; }, setRound(e) { roundEnd = now + e; }, get PROPS() { return PROPS; }, get walk() { return walk; }, get grid() { return { GW, GH, GX0, GZ0, GS }; }, get SPAWN() { return SPAWN; }, get MAPB() { return MAPB; }, losClear, findPath, pickMap };
+if (/debug/.test(location.search)) window.__dp = { P, LO, NEXT, MAPS, GUNS, LOOK, Avatar, scene, vmRoot, VM, loadMap, refreshVM, setSlot, setState, startReload, fireGun, shootRay, hitTarget, impact, worldShell, dmgNum, updHUD, takeDamage, camera, colliders, get bot() { return bot; }, get opp() { return opp; }, get net() { return net; }, get frozen() { return frozen; }, get now() { return now; }, setRound(e) { roundEnd = now + e; }, get PROPS() { return PROPS; }, get walk() { return walk; }, get grid() { return { GW, GH, GX0, GZ0, GS }; }, get SPAWN() { return SPAWN; }, get MAPB() { return MAPB; }, losClear, findPath, pickMap, poseVM, updateCamera };
 </script>
 </body></html>
